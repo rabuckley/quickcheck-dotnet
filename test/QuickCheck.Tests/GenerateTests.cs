@@ -7,6 +7,26 @@ public sealed class GenerateTests
     private enum Colour { Red, Green, Blue }
 
     [Fact]
+    public void Int32AndInt64_WithSameSeed_ShouldMatchGenericGenerators()
+    {
+        // Act & Assert
+        Assert.Equal(Generate.Integer<int>().Sample(seed: 1), Generate.Int32().Sample(seed: 1));
+        Assert.Equal(Generate.Integer<long>().Sample(seed: 2), Generate.Int64().Sample(seed: 2));
+        Assert.Equal(Generate.Between(-5, 7).Sample(seed: 3), Generate.Int32(-5, 7).Sample(seed: 3));
+        Assert.Equal(
+            Generate.Between(long.MaxValue - 5, long.MaxValue).Sample(seed: 4),
+            Generate.Int64(long.MaxValue - 5, long.MaxValue).Sample(seed: 4));
+    }
+
+    [Fact]
+    public void Int32AndInt64_WithInvertedRanges_ShouldThrowArgumentOutOfRangeException()
+    {
+        // Act & Assert
+        Assert.Throws<ArgumentOutOfRangeException>(() => Generate.Int32(10, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Generate.Int64(10, 1));
+    }
+
+    [Fact]
     public void Between_WithManySamples_ShouldStayInRangeAndReachBothBounds()
     {
         // Arrange

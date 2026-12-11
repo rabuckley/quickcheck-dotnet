@@ -85,6 +85,40 @@ public static partial class Generate
         new IntegerGenerator<T>(min, max);
 
     /// <summary>
+    /// Creates a generator for the full range of signed 32-bit integers.
+    /// </summary>
+    /// <returns>A generator that shrinks towards zero.</returns>
+    public static Generator<int> Int32() => Integer<int>();
+
+    /// <summary>
+    /// Creates a generator for signed 32-bit integers within a specified range.
+    /// </summary>
+    /// <param name="min">The inclusive lower bound.</param>
+    /// <param name="max">The inclusive upper bound.</param>
+    /// <returns>A generator that shrinks towards the value in the range nearest zero.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="min"/> is greater than <paramref name="max"/>.
+    /// </exception>
+    public static Generator<int> Int32(int min, int max) => Between(min, max);
+
+    /// <summary>
+    /// Creates a generator for the full range of signed 64-bit integers.
+    /// </summary>
+    /// <returns>A generator that shrinks towards zero.</returns>
+    public static Generator<long> Int64() => Integer<long>();
+
+    /// <summary>
+    /// Creates a generator for signed 64-bit integers within a specified range.
+    /// </summary>
+    /// <param name="min">The inclusive lower bound.</param>
+    /// <param name="max">The inclusive upper bound.</param>
+    /// <returns>A generator that shrinks towards the value in the range nearest zero.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="min"/> is greater than <paramref name="max"/>.
+    /// </exception>
+    public static Generator<long> Int64(long min, long max) => Between(min, max);
+
+    /// <summary>
     /// Creates a generator for booleans.
     /// </summary>
     /// <returns>
