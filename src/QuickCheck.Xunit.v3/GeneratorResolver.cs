@@ -383,7 +383,19 @@ internal sealed class GeneratorResolver
         }
     }
 
-    private int Depth(Type type) => _ancestors.Count(ancestor => ancestor == type);
+    // Node<T> can refer to Node<T[]> and never repeat a closed type. Count the
+    // generic definition too, except when peeling off a finite layer of an input
+    // such as Box<Box<int>> to reach the Box<int> already inside it.
+    private int Depth(Type type) => _ancestors.Count(ancestor =>
+        ancestor == type
+        || (type.IsGenericType && ancestor.IsGenericType
+            && ancestor.GetGenericTypeDefinition() == type.GetGenericTypeDefinition()
+            && !ContainsType(ancestor, type)));
+
+    private static bool ContainsType(Type outer, Type target) =>
+        outer == target
+        || (outer.IsArray && ContainsType(outer.GetElementType()!, target))
+        || outer.GetGenericArguments().Any(argument => ContainsType(argument, target));
 
     private static bool IsGeneratorMember(MemberInfo member)
     {
