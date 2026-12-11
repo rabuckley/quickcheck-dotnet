@@ -13,6 +13,12 @@ public sealed class GeneratorResolverTests
 
     public sealed record Customer(string Name, Address Home, Address? Work, IReadOnlyList<Address> Previous);
 
+    public sealed record Box<T>(T Value);
+
+    public sealed record Optional<T>(List<T?>? Items);
+
+    public sealed record Batch<T>(List<T> Values, T? Optional, T[] Items);
+
     public sealed record Tree(List<Tree> Children);
 
     public sealed record Graph(Dictionary<string, Graph> Nodes);
@@ -124,6 +130,14 @@ public sealed class GeneratorResolverTests
         public void Nested_arbitrary(Price price) => _ = price;
         public void Registered(Price price, int x) => _ = (price, x);
         public void Tuples((int, string?) pair, KeyValuePair<string, int> entry, Tuple<int, bool> boxed) => _ = (pair, entry, boxed);
+        public void OptionalItems(Optional<string> record) => _ = record;
+        public void GenericArguments(
+            (string, string?) pair,
+            (string?, string)? maybe,
+            Box<Box<string>> required,
+            Box<Box<string?>> optional,
+            Batch<string> batch,
+            Batch<string?> nullableBatch) => _ = (pair, maybe, required, optional, batch, nullableBatch);
         public void Named_ambiguity([Generator(nameof(Text))] string text) => _ = text;
         public void Named_in_a_record(Wrapped wrapped) => _ = wrapped;
         public void Validated(Label label) => _ = label;
@@ -370,6 +384,47 @@ public sealed class GeneratorResolverTests
             Assert.IsType<KeyValuePair<string, int>>(a.Values[1]);
             Assert.IsType<Tuple<int, bool>>(a.Values[2]);
         });
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithNullableConstructorContext_ShouldRetainNestedNullableAnnotations()
+    {
+        // Arrange
+        var arguments = Arguments(nameof(Samples.OptionalItems));
+
+        // Act
+        var items = arguments.Sample(count: 100, seed: 23).Select(static a => ((Optional<string>)a.Values[0]!).Items);
+
+        // Assert
+        Assert.Contains(items, static list => list is null);
+        Assert.Contains(items, static list => list?.Contains(null) == true);
+        Assert.Contains(items, static list => list?.Exists(static item => item is not null) == true);
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithGenericConstructors_ShouldUseEachTypeArgumentsNullability()
+    {
+        // Arrange
+        var arguments = Arguments(nameof(Samples.GenericArguments));
+
+        // Act
+        var samples = arguments.Sample(count: 200, seed: 22);
+        var pairs = samples.Select(static a => ((string, string?))a.Values[0]!);
+        var present = samples.Select(static a => a.Values[1]).OfType<(string?, string)>();
+        var batches = samples.Select(static a => (Batch<string>)a.Values[4]!);
+        var nullableBatches = samples.Select(static a => (Batch<string?>)a.Values[5]!);
+
+        // Assert
+        Assert.All(pairs, static pair => Assert.NotNull(pair.Item1));
+        Assert.Contains(pairs, static pair => pair.Item2 is null);
+        Assert.All(present, static pair => Assert.NotNull(pair.Item2));
+        Assert.Contains(present, static pair => pair.Item1 is null);
+        Assert.All(samples, static a => Assert.NotNull(((Box<Box<string>>)a.Values[2]!).Value.Value));
+        Assert.Contains(samples, static a => ((Box<Box<string?>>)a.Values[3]!).Value.Value is null);
+        Assert.All(batches.SelectMany(static b => b.Values.Concat(b.Items)), static value => Assert.NotNull(value));
+        Assert.Contains(batches, static b => b.Optional is null);
+        Assert.Contains(nullableBatches.SelectMany(static b => b.Values), static value => value is null);
+        Assert.Contains(nullableBatches.SelectMany(static b => b.Items), static value => value is null);
     }
 
     [Fact]

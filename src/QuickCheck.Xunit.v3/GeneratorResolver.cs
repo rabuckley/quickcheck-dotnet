@@ -91,10 +91,10 @@ internal sealed class GeneratorResolver
     /// A named generator is taken as given: it short-circuits both the
     /// nullability annotations and the recursion guard.
     /// </summary>
-    private object ForParameterCore(ParameterInfo parameter) =>
+    private object ForParameterCore(ParameterInfo parameter, ParameterNullability? declaringType = null) =>
         parameter.GetCustomAttribute<GeneratorAttribute>() is { } named
             ? Named(named, parameter.ParameterType)
-            : ResolveTyped(parameter.ParameterType, _nullability.Create(parameter));
+            : ResolveTyped(parameter.ParameterType, ParameterNullability.Create(_nullability, parameter, declaringType));
 
     private object Named(GeneratorAttribute attribute, Type type)
     {
@@ -133,7 +133,7 @@ internal sealed class GeneratorResolver
         return MemberGenerator(member);
     }
 
-    private object ResolveTyped(Type type, NullabilityInfo? nullability)
+    private object ResolveTyped(Type type, ParameterNullability? nullability)
     {
         if (Nullable.GetUnderlyingType(type) is { } underlying)
         {
@@ -144,10 +144,10 @@ internal sealed class GeneratorResolver
 
             return Depth(underlying) >= MaxRecursionDepth
                 ? GeneratorReflection.NullStruct(underlying)
-                : GeneratorReflection.Nullable(underlying, ResolveNonNull(underlying, nullability?.GenericTypeArguments.FirstOrDefault()));
+                : GeneratorReflection.Nullable(underlying, ResolveNonNull(underlying, nullability));
         }
 
-        if (!type.IsValueType && nullability?.ReadState == NullabilityState.Nullable)
+        if (!type.IsValueType && nullability?.IsNullable == true)
         {
             return Depth(type) >= MaxRecursionDepth
                 ? GeneratorReflection.NullClass(type)
@@ -157,7 +157,7 @@ internal sealed class GeneratorResolver
         return ResolveNonNull(type, nullability);
     }
 
-    private object ResolveNonNull(Type type, NullabilityInfo? nullability)
+    private object ResolveNonNull(Type type, ParameterNullability? nullability)
     {
         if (Registered(type) is { } registered)
         {
@@ -215,7 +215,7 @@ internal sealed class GeneratorResolver
                 : GeneratorReflection.Dictionary(key, value, type, ResolveTyped(key, info?[0]), ResolveTyped(value, info?[1]));
         }
 
-        return Construct(type);
+        return Construct(type, nullability);
     }
 
     private object? Registered(Type type)
@@ -322,7 +322,7 @@ internal sealed class GeneratorResolver
         return null;
     }
 
-    private object Construct(Type type)
+    private object Construct(Type type, ParameterNullability? nullability)
     {
         if (type.IsAbstract || type.IsPointer || type.IsByRef || type.IsByRefLike || type.ContainsGenericParameters
             || typeof(Delegate).IsAssignableFrom(type) || type == typeof(object))
@@ -365,7 +365,7 @@ internal sealed class GeneratorResolver
                 {
                     try
                     {
-                        return GeneratorReflection.Box(parameter.ParameterType, ForParameterCore(parameter));
+                        return GeneratorReflection.Box(parameter.ParameterType, ForParameterCore(parameter, nullability));
                     }
                     catch (PropertyDefinitionException exception)
                     {
