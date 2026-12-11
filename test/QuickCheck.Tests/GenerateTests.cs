@@ -306,6 +306,20 @@ public sealed class GenerateTests
     }
 
     [Fact]
+    public void Constant_WithReferenceType_ShouldReuseTheSuppliedObject()
+    {
+        var value = new List<int> { 42 };
+
+        Assert.All(Generate.Constant(value).Sample(count: 2), item => Assert.Same(value, item));
+    }
+
+    [Fact]
+    public void Fresh_WithNullFactory_ShouldThrowArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => Generate.Fresh<int>(null!));
+    }
+
+    [Fact]
     public void Deferred_WithRecursiveGenerator_ShouldTerminateAndRecurse()
     {
         // Arrange

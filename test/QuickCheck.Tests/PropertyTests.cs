@@ -49,6 +49,29 @@ public sealed class PropertyTests
     }
 
     [Fact]
+    public void Check_WithFreshMutableInput_ShouldRebuildTheInputForReportingAndReplay()
+    {
+        // Arrange
+        var property = Property.ForAll(Generate.Fresh(static () => new List<int> { 42 }), static items =>
+        {
+            var wasEmpty = items.Count == 0;
+            items.Clear();
+            return wasEmpty;
+        });
+
+        // Act
+        var result = property.Check(new CheckOptions { Seed = 1 });
+        var replay = property.Check(new CheckOptions { Replay = result.Replay });
+
+        // Assert
+        Assert.True(result.IsFalsified);
+        Assert.Equal([42], result.Original.Value);
+        Assert.Equal([42], result.Minimal.Value);
+        Assert.True(replay.IsFalsified);
+        Assert.Equal([42], replay.Minimal.Value);
+    }
+
+    [Fact]
     public void Assert_WithCounterexampleWhoseToStringThrows_ShouldStillThrowTheReport()
     {
         // Arrange

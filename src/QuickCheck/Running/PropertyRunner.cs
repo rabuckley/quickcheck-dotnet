@@ -283,8 +283,7 @@ internal sealed class PropertyRunner<T>
             statistics);
     }
 
-    // Replaying the choices gives the value as the body first saw it; the body may have mutated
-    // the object since.
+    // Replay recovers the original input when the generator creates fresh mutable state per draw.
     private Counterexample<T> Regenerated(ExampleRun<T>.Failed run) =>
         new(ChoiceSource.FromPrefix(run.Choices).Draw(_generator), run.Exception, isExplicit: false);
 }

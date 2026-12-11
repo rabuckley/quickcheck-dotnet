@@ -31,8 +31,31 @@ public static partial class Generate
     /// <typeparam name="T">The type of value to generate.</typeparam>
     /// <param name="value">The value to produce.</param>
     /// <returns>A generator that produces <paramref name="value"/> and consumes no choices.</returns>
+    /// <remarks>
+    /// Each draw returns the supplied value, including any references it holds. Mutating a shared
+    /// object affects subsequent draws and the reported counterexample. Use <see cref="Fresh{T}"/>
+    /// for inputs the property modifies.
+    /// </remarks>
     public static Generator<T> Constant<T>(T value) =>
         new ConstantGenerator<T>(value);
+
+    /// <summary>
+    /// Creates a generator that calls a factory on every draw, including when rebuilding a
+    /// counterexample after the property has modified its input.
+    /// </summary>
+    /// <typeparam name="T">The type of value to generate.</typeparam>
+    /// <param name="factory">
+    /// A function that creates a fresh value with the same initial contents each time. It may
+    /// be called concurrently. Allocate any nested objects the property modifies on each call.
+    /// </param>
+    /// <returns>A generator that calls <paramref name="factory"/> and consumes no choices.</returns>
+    /// <example><code>Generate.Fresh(() => new List&lt;int&gt; { 42 })</code></example>
+    /// <exception cref="ArgumentNullException"><paramref name="factory"/> is <see langword="null"/>.</exception>
+    public static Generator<T> Fresh<T>(Func<T> factory)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        return From(_ => factory());
+    }
 
     /// <summary>
     /// Creates a generator that defers construction of the underlying generator until it is first
