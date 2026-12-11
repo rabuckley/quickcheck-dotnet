@@ -12,7 +12,8 @@ internal static class CollectionLength
     /// </summary>
     public static double ContinueProbability(int minLength, int maxLength)
     {
-        var averageExtra = Math.Min(Math.Max(minLength * 2, minLength + 5), 0.5 * (minLength + maxLength)) - minLength;
+        // Work in extra elements so even int.MaxValue bounds cannot overflow the midpoint.
+        var averageExtra = Math.Min(Math.Max(minLength, 5), 0.5 * (maxLength - minLength));
 
         return averageExtra <= 0 ? 0 : 1 - 1 / (1 + averageExtra);
     }
