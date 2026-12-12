@@ -21,6 +21,8 @@ public sealed class GeneratorResolverTests
 
     public sealed record Batch<T>(List<T> Values, T? Optional, T[] Items);
 
+    public sealed record Ledger(List<Dictionary<int, string?>> Entries, Ledger? Next);
+
     public sealed record Tree(List<Tree> Children);
 
     public sealed record Graph(Dictionary<string, Graph> Nodes);
@@ -114,6 +116,7 @@ public sealed class GeneratorResolverTests
     private sealed class Samples
     {
         public void Nullables(int? maybe, string? text, Customer customer) => _ = (maybe, text, customer);
+        public void Ledgers(Ledger[] ledgers) => _ = ledgers;
         public void Recursive(Tree tree) => _ = tree;
         public void Networked(Graph graph) => _ = graph;
         public void Cyclic(Cycle cycle) => _ = cycle;
@@ -176,6 +179,35 @@ public sealed class GeneratorResolverTests
 
     private static PropertyDefinitionException Error(string method, Type? generators = null) =>
         Assert.Throws<PropertyDefinitionException>(() => Arguments(method, generators));
+
+    [Fact]
+    public void GeneratorResolver_WithRecursiveLedgers_ShouldApplyRegistryInsideNestedCollections()
+    {
+        var arguments = Arguments(nameof(Samples.Ledgers), typeof(Registry));
+        var currencies = new HashSet<string?>();
+        foreach (var sample in arguments.Sample(count: 24, seed: 17))
+        {
+            foreach (var ledger in Assert.IsType<Ledger[]>(sample.Values[0]))
+            {
+                Assert.NotNull(ledger);
+                var depth = 0;
+                for (var node = ledger; node is not null; node = node.Next)
+                {
+                    Assert.InRange(++depth, 1, GeneratorResolver.MaxRecursionDepth);
+                    foreach (var entries in node.Entries)
+                    {
+                        foreach (var (key, currency) in entries)
+                        {
+                            Assert.InRange(key, 0, 5);
+                            currencies.Add(currency);
+                        }
+                    }
+                }
+            }
+        }
+
+        Assert.Equal(new HashSet<string?> { null, "GBP", "EUR" }, currencies);
+    }
 
     [Fact]
     public void GeneratorResolver_WithNullableAnnotations_ShouldAddNullsAtEveryLevel()
