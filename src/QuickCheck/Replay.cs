@@ -10,8 +10,23 @@ namespace QuickCheck;
 /// </summary>
 /// <param name="Seed">The seed the check ran with.</param>
 /// <param name="Run">The zero-based index of the example within the check.</param>
+/// <exception cref="ArgumentOutOfRangeException"><paramref name="Run"/> is negative.</exception>
 public readonly record struct Replay(ulong Seed, int Run)
 {
+    /// <summary>Gets the zero-based index of the example within the check.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is negative.</exception>
+    public int Run
+    {
+        get;
+        init => field = ValidateRun(value, nameof(value));
+    } = ValidateRun(Run, nameof(Run));
+
+    private static int ValidateRun(int run, string paramName)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(run, paramName);
+        return run;
+    }
+
     /// <summary>Returns the string representation of the token.</summary>
     /// <returns>The token in the form <c>seed:run</c>, as accepted by <see cref="Parse"/>.</returns>
     public override string ToString() =>
