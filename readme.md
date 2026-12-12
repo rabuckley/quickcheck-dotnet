@@ -48,7 +48,7 @@ using QuickCheck;
 public void Reversing_twice_is_the_identity()
 {
     Property
-        .ForAll(Generate.Integer<int>().List(), list =>
+        .ForAll(Generate.Int32().List(), list =>
             list.AsEnumerable().Reverse().Reverse().SequenceEqual(list))
         .Assert();
 }

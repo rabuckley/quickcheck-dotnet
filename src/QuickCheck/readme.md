@@ -28,7 +28,7 @@ using QuickCheck;
 public void Reversing_twice_is_the_identity()
 {
     Property
-        .ForAll(Generate.Integer<int>().List(), list =>
+        .ForAll(Generate.Int32().List(), list =>
             list.AsEnumerable().Reverse().Reverse().SequenceEqual(list))
         .Assert();
 }
@@ -50,7 +50,10 @@ Falsified after 12 tests and 34 shrinks (seed 3468194371).
 A `Generator<T>` describes how to produce values of `T`. Factories live on the static `Generate` class:
 
 ```csharp
-Generate.Integer<int>()             // any int, biased towards small values and the extremes
+Generate.Int32()                    // any int, biased towards small values and the extremes
+Generate.Int64()                    // any long
+Generate.Int32(1, 10)               // inclusive range, also available as Int64(min, max)
+Generate.Integer<uint>()            // any IBinaryInteger with a full range spanning at most 64 bits
 Generate.Between(1, 10)             // inclusive range; any IBinaryInteger, spanning at most 64 bits
 Generate.FloatingPoint<double>()    // any double: NaN, the infinities, -0 and subnormals included, short values most often
 Generate.FloatingPoint(0.0, 1.0)    // inclusive range, never NaN; any IFloatingPointIeee754 (float, Half, NFloat)
@@ -78,7 +81,7 @@ Generate.TimeSpan()                 // either sign; whole ticks, ms, seconds, mi
 Generate.Guid()
 ```
 
-The factories are named after their types, so in a file with `using static QuickCheck.Generate;` the names `DateTime`, `TimeSpan`, `Guid`, `Decimal`, `String` and `Enum` resolve to the factories in expression position: `DateTime.UtcNow`, `Guid.NewGuid()` or `Decimal.MaxValue` fail to compile there. Call the factories through `Generate.` instead, or write `System.DateTime.UtcNow` or `decimal.MaxValue` where you need both.
+With `using static QuickCheck.Generate;`, the names `Int32`, `Int64`, `DateTime`, `TimeSpan`, `Guid`, `Decimal`, `String` and `Enum` resolve to factories in expression position. As a result, expressions like `Int32.MaxValue` and `DateTime.UtcNow` fail to compile. Call the factories through `Generate.` instead, or write `int.MaxValue` and `System.DateTime.UtcNow` where you need both.
 
 Generators compose. Combinators are extension members on `Generator<T>` which means LINQ query syntax works:
 

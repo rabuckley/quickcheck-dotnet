@@ -171,7 +171,7 @@ public sealed class ReadmeTests
     public void ReadmeSample_WithReverseTwice_ShouldBeTheIdentity()
     {
         // Arrange
-        var property = Property.ForAll(Generate.Integer<int>().List(), list =>
+        var property = Property.ForAll(Generate.Int32().List(), list =>
             list.AsEnumerable().Reverse().Reverse().SequenceEqual(list));
 
         // Act & Assert
