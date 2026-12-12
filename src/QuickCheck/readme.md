@@ -103,6 +103,23 @@ var slices =
     select (array, start, length);
 ```
 
+### Mutable inputs
+
+QuickCheck rebuilds a counterexample by running its generator again with the same choices. If the property modifies a fixed input, use a factory that creates a fresh copy on every draw, including any nested objects the property modifies.
+
+```csharp
+var items = Generate.Fresh(() => new List<int> { 42 });
+var result = Property.ForAll(items, xs =>
+{
+    xs.Clear();
+    return false;
+}).Check();
+
+// result.Minimal.Value contains 42.
+```
+
+`Generate.Constant(new List<int> { 42 })` would share one list across draws. Clearing it would leave later examples and the reported counterexample empty. The same applies to shared references picked by `Generate.Elements`.
+
 ### Custom types
 
 Build a generator for your own types out of generators for their members. `Generate.Build` draws one value from each member generator, in order, and passes them to a function:

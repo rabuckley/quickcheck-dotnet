@@ -63,9 +63,9 @@ public sealed class Property<T>
     /// <see cref="Check"/> throws rather than leave the pins unchecked.
     /// </para>
     /// <para>
-    /// A generated counterexample is reported as it was generated even when the body mutates its
-    /// input. A pin has no choices to rebuild it from, so a failing pin is reported as the object
-    /// given here, in whatever state the body left it.
+    /// QuickCheck rebuilds generated counterexamples by replaying the generator's choices.
+    /// A failing pin is reported as the object given here, in whatever state the body left it.
+    /// See <see cref="Counterexample{T}.Value"/>.
     /// </para>
     /// </remarks>
     public Property<T> Example(T value) => new(_runner, [.. _examples, value]);

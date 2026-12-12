@@ -15,9 +15,11 @@ public sealed class Counterexample<T>
 
     /// <summary>Gets the value that falsified the property.</summary>
     /// <remarks>
-    /// A generated value is reported as it was generated, even if the property's body mutated the
-    /// object it was given. A pinned value is the object given to <see cref="Property{T}.Example"/>,
-    /// in whatever state the body left it.
+    /// QuickCheck rebuilds a generated value by replaying the generator's choices. To recover the
+    /// original input, the generator must create fresh copies of anything the body modifies. For
+    /// fixed contents, use <see cref="Generate.Fresh{T}"/>. Shared objects such as those returned
+    /// by <see cref="Generate.Constant{T}"/> and values pinned with <see cref="Property{T}.Example"/>
+    /// retain the body's changes.
     /// </remarks>
     public T Value { get; }
 
