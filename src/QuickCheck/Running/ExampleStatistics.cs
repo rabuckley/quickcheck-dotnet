@@ -1,6 +1,20 @@
 namespace QuickCheck.Running;
 
 /// <summary>
+/// Each body needs a distinct scope even if it reports nothing. Flow the scope before invoking
+/// the body so continuations and parallel workers share the same sink, including when several
+/// workers report the first statistic at once.
+/// </summary>
+internal sealed class StatisticsScope
+{
+    private ExampleStatistics? _statistics;
+
+    public ExampleStatistics? Recorded => _statistics;
+
+    public ExampleStatistics GetOrCreate() => LazyInitializer.EnsureInitialized(ref _statistics);
+}
+
+/// <summary>
 /// The sink for the labels, collected values and coverage requirements one example reports through
 /// <see cref="Property.Classify"/>, <see cref="Property.Collect"/> and <see cref="Property.Cover"/>.
 /// A body may report from several threads at once (a <c>Parallel.For</c> inside the body reaches

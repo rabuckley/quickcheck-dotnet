@@ -63,12 +63,12 @@ internal static class ExampleRun
         Func<T, ValueTask<bool>> body,
         CancellationToken cancellationToken)
     {
-        var statistics = new ExampleStatistics();
+        var scope = new StatisticsScope();
 
         try
         {
             bool holds;
-            Property.CurrentStatistics.Value = statistics;
+            Property.CurrentStatistics.Value = scope;
 
             try
             {
@@ -82,9 +82,14 @@ internal static class ExampleRun
                 Property.CurrentStatistics.Value = null;
             }
 
-            return holds
+            if (!holds)
+            {
+                return new BodyOutcome.Failed { Exception = null };
+            }
+
+            return scope.Recorded is { } statistics
                 ? new BodyOutcome.Passed { Statistics = statistics }
-                : new BodyOutcome.Failed { Exception = null };
+                : BodyOutcome.Passed.Empty;
         }
         catch (DiscardException)
         {

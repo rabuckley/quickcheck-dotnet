@@ -248,7 +248,7 @@ internal sealed class PropertyRunner<T>
             _ => throw new UnreachableException()
         };
 
-        static PropertyStatistics SingleExampleStatistics(ExampleStatistics example)
+        static PropertyStatistics SingleExampleStatistics(ExampleStatistics? example)
         {
             var statistics = new RunStatistics();
             statistics.Merge(example);

@@ -12,7 +12,7 @@ internal abstract record ExampleRun<T>
 
     public sealed record Passed : ExampleRun<T>
     {
-        public required ExampleStatistics Statistics { get; init; }
+        public required ExampleStatistics? Statistics { get; init; }
     }
 
     public sealed record Discarded : ExampleRun<T>;

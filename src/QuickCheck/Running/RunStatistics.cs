@@ -17,8 +17,13 @@ internal sealed class RunStatistics
     /// hitting still appears (at its existing count), each collected value counts once, and a covered
     /// label keeps the largest minimum required so far.
     /// </summary>
-    public void Merge(ExampleStatistics example)
+    public void Merge(ExampleStatistics? example)
     {
+        if (example is null)
+        {
+            return;
+        }
+
         foreach (var (label, hit) in example.Labels)
         {
             _labels[label] = _labels.GetValueOrDefault(label) + (hit ? 1 : 0);
@@ -75,6 +80,12 @@ internal sealed class RunStatistics
 
     private PropertyStatistics ToPropertyStatistics(Func<double, int, bool> isMet)
     {
+        // Every coverage requirement registers a label, even if it never hits.
+        if (_labels.Count == 0 && _tables.Count == 0)
+        {
+            return PropertyStatistics.Empty;
+        }
+
         var labels = new ReadOnlyDictionary<string, int>(new Dictionary<string, int>(_labels, StringComparer.Ordinal));
 
         var tables = new ReadOnlyDictionary<string, IReadOnlyDictionary<string, int>>(

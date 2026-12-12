@@ -25,7 +25,7 @@ Top-level generators are built outside timed methods except in `DeriveGenerator`
 | --- | --- |
 | `GenerationBenchmarks` | Draw a full-range `int` or one list containing 2–8 lists of 4–16 integers each. |
 | `CompositionBenchmarks` | Draw a dependent pair `0 <= min <= max <= 1000`. Setup checks that LINQ and the direct `Generate.From` baseline yield identical pairs. |
-| `PropertyBenchmarks` | Run an entire successful 100-example check with seed 42. A widened integer square keeps the body cheap. Setup verifies all 100 passed without discards. |
+| `PropertyBenchmarks` | Run one successful check of 1, 100 or 1,000 examples with seed 42. Both the constant control and full-range integer generator use the same widened square predicate. Setup verifies the requested number of passes and zero discards. Compare costs across run counts to distinguish fixed setup from per-example work. |
 | `ShrinkingBenchmarks` | Run one failing check with seed 2. Both methods start with the same 256 integers. The baseline disables shrinking. The other must shrink to `[100]` without exhausting 10,000 attempts or 5,000,000 replayed choices. |
 | `XunitBenchmarks` | Either derive a generator from a cached parameter using the xUnit adapter, or draw one order with nested lines and a nullable note from the previously derived generator. Derivation measures repeated calls with warm runtime metadata, excluding method lookup and test discovery. |
 
@@ -40,4 +40,4 @@ dotnet run -c Release --project benchmarks/QuickCheck.Benchmarks -- \
     --filter '*' --artifacts "BenchmarkDotNet.Artifacts/$(git rev-parse --short HEAD)"
 ```
 
-Match rows by class and method, then compare `Mean` and `Allocated`. The `Ratio` column compares the two methods within a single run, using direct generation or disabled shrinking as the baseline. Repeat close results and check the reported error before attributing a difference to a change. If a change alters the seeded inputs or shrink outcome, inspect the workload before comparing times.
+Match rows by class, method and parameters, then compare `Mean` and `Allocated`. The `Ratio` column compares the two methods within a single run, using direct generation, constant input or disabled shrinking as the baseline. Repeat close results and check the reported error before attributing a difference to a change. If a change alters the seeded inputs or shrink outcome, inspect the workload before comparing times.
