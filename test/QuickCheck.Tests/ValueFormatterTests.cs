@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace QuickCheck.Tests;
 
 public sealed class ValueFormatterTests
@@ -50,6 +52,14 @@ public sealed class ValueFormatterTests
         yield return 3;
         yield return 2;
         throw new InvalidOperationException("stalled");
+    }
+
+    [Fact]
+    public void Format_WithRunes_ShouldShowTheCodePointEvenForInvisibleCharacters()
+    {
+        Assert.Equal("U+0000", ValueFormatter.Format(new Rune(0)));
+        Assert.Equal("U+0301", ValueFormatter.Format(new Rune(0x301)));
+        Assert.Equal("U+1F600", ValueFormatter.Format(new Rune(0x1F600)));
     }
 
     [Fact]
