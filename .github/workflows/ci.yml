@@ -32,14 +32,15 @@ jobs:
           filter: tree:0
           persist-credentials: false
 
-      # global.json pins the SDK that builds both target frameworks. The extra 9.0.x
-      # is installed for its runtime: the test projects target net9.0 as well as
-      # net10.0, and a net9.0 test host will not roll forward across a major version.
       - name: Set up .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
+          # The SDK in global.json builds every target. Install the older
+          # runtimes too so the test hosts can run on their own major versions.
           global-json-file: global.json
-          dotnet-version: 9.0.x
+          dotnet-version: |
+            9.0.x
+            10.0.x
 
       - name: Restore
         run: dotnet restore

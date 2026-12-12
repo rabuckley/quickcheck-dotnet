@@ -238,6 +238,8 @@ var mixedInputs = Generate.Frequency((9, Generate.UnicodeString()), (1, oneError
 
 Use a surrogate-free alphabet for exactly one error. To force a particular sequence or error position, compose known pieces, for example `names.Select(name => name + "\uD800")` for a trailing high surrogate. Put the simplest failing case first when weighting generators because shrinking favours earlier branches.
 
+On .NET 11, `System.Text.Unicode.Utf16.IsValid(text)` checks well-formedness directly. `Utf16.IndexOfInvalidSubsequence(text)` gives the first invalid UTF-16 code unit's index, or `-1` for valid input. When iterating `RunePosition.EnumerateUtf16(text)`, use `WasReplaced` to distinguish an invalid sequence from a literal U+FFFD. Both decode to the same rune.
+
 A grapheme cluster can contain several scalars. Generate the pieces together to keep the structure you need during shrinking. Here `combining` always has a base letter and one to three combining marks, `cluster` is one text element, and `mixed` pairs a Latin letter with a Greek, Cyrillic, Arabic or Han character.
 
 ```csharp

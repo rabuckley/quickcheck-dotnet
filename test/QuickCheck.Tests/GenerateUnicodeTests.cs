@@ -1,5 +1,8 @@
 using System.Globalization;
 using System.Text;
+#if NET11_0_OR_GREATER
+using System.Text.Unicode;
+#endif
 
 namespace QuickCheck.Tests;
 
@@ -211,14 +214,14 @@ public sealed class GenerateUnicodeTests
         var cluster = Generate.OneOf(combining, Generate.Elements("🇬🇧", "👩\u200D💻", "👍🏽"));
         var mixed = Generate.Build(Generate.Elements("ab"), Generate.Elements("ΩЖش漢"), (x, y) => $"{x}{y}");
 
-        CheckRecipe(combining, static text =>
+        CheckSamplesAndShrinks(combining, static text =>
         {
             Assert.Contains(text[0], "ae");
             Assert.InRange(text.Length, 2, 4);
             Assert.All(text.Skip(1), static mark => Assert.Equal(UnicodeCategory.NonSpacingMark, char.GetUnicodeCategory(mark)));
         });
-        CheckRecipe(cluster, static text => Assert.Single(StringInfo.ParseCombiningCharacters(text)));
-        CheckRecipe(mixed, static text =>
+        CheckSamplesAndShrinks(cluster, static text => Assert.Single(StringInfo.ParseCombiningCharacters(text)));
+        CheckSamplesAndShrinks(mixed, static text =>
         {
             Assert.Equal(2, text.Length);
             Assert.Contains(text[0], "ab");
@@ -236,10 +239,68 @@ public sealed class GenerateUnicodeTests
         var inputs = Generate.Elements("e\u0301", "é", "각", "ﬁ", "①");
         var normalized = inputs.Select(text => text.Normalize(form));
 
-        CheckRecipe(normalized, text => Assert.True(text.IsNormalized(form)));
+        CheckSamplesAndShrinks(normalized, text => Assert.True(text.IsNormalized(form)));
     }
 
-    private static void CheckRecipe(Generator<string> generator, Action<string> invariant)
+#if NET11_0_OR_GREATER
+    [Fact]
+    public void UnicodeString_ShouldValidateWithoutDecoderReplacements()
+    {
+        CheckSamplesAndShrinks(Generate.UnicodeString(), static text => CheckUtf16(text, valid: true));
+    }
+
+    [Fact]
+    public void MalformedUtf16String_ShouldReportEachUnpairedSurrogate()
+    {
+        CheckSamplesAndShrinks(Generate.MalformedUtf16String(), CheckMalformed);
+        CheckSamplesAndShrinks(Generate.MalformedUtf16String(Generate.Between('\uD800', '\uDFFF'), 3, 8), CheckMalformed);
+
+        static void CheckMalformed(string text)
+        {
+            CheckUtf16(text, valid: false);
+            // Shift the first error by three code units. A literal U+FFFD is data,
+            // even when a decoder replacement immediately follows it.
+            CheckUtf16("\U0001F600\uFFFD" + text, valid: false);
+        }
+    }
+
+    private static void CheckUtf16(string text, bool valid)
+    {
+        Assert.Equal(valid, Utf16.IsValid(text));
+        var firstError = -1;
+        var offset = 0;
+        foreach (var position in RunePosition.EnumerateUtf16(text))
+        {
+            Assert.Equal(offset, position.StartIndex);
+            var unpaired = char.IsSurrogate(text[offset]) && !char.IsSurrogatePair(text, offset);
+            Assert.Equal(unpaired, position.WasReplaced);
+            if (unpaired)
+            {
+                if (firstError < 0)
+                {
+                    firstError = offset;
+                }
+
+                Assert.Equal(Rune.ReplacementChar, position.Rune);
+                Assert.Equal(1, position.Length);
+            }
+            else
+            {
+                var expected = Rune.GetRuneAt(text, offset);
+                Assert.Equal(expected, position.Rune);
+                Assert.Equal(expected.Utf16SequenceLength, position.Length);
+            }
+
+            offset += position.Length;
+        }
+
+        Assert.Equal(text.Length, offset);
+        Assert.Equal(valid, firstError == -1);
+        Assert.Equal(firstError, Utf16.IndexOfInvalidSubsequence(text));
+    }
+#endif
+
+    private static void CheckSamplesAndShrinks(Generator<string> generator, Action<string> invariant)
     {
         Assert.All(generator.Sample(count: 100), invariant);
         ShrinkAndReplay(generator, invariant);

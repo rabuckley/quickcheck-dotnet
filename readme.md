@@ -4,7 +4,7 @@
 [![NuGet](https://img.shields.io/nuget/v/QuickCheck.Xunit.v3?label=QuickCheck.Xunit.v3)](https://www.nuget.org/packages/QuickCheck.Xunit.v3)
 [![Build and Test](https://github.com/rabuckley/quickcheck-dotnet/actions/workflows/ci.yml/badge.svg)](https://github.com/rabuckley/quickcheck-dotnet/actions/workflows/ci.yml)
 
-Property-based testing for .NET.
+Property-based testing for .NET 9, 10 and 11.
 
 | Package               | What it is                                                                               | Docs                                        |
 | --------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------- |
@@ -15,6 +15,8 @@ Property-based testing for .NET.
 - [Why property-based testing](#why-property-based-testing)
 - [Why this library](#why-this-library)
 - [Resources](#resources)
+
+To build from source, install the .NET 11 SDK selected by `global.json`. To run the full suite, also install the .NET 9 and 10 runtimes. Both packages build with C# 14.
 
 ## Quick start
 
