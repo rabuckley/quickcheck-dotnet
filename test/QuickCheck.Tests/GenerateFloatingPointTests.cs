@@ -21,10 +21,66 @@ public sealed class GenerateFloatingPointTests
         // Assert
         Assert.Multiple(
             () => AssertEverySpecialValue(doubles),
+#if NET11_0_OR_GREATER
+            () => AssertEverySpecialValue(Generate.FloatingPoint<BFloat16>().Sample(count: 2000, seed: 1)),
+            () => AssertEverySpecialValue(Generate.FloatingPoint<Decimal32>().Sample(count: 2000, seed: 2)),
+            () => AssertEverySpecialValue(Generate.FloatingPoint<Decimal64>().Sample(count: 2000, seed: 3)),
+            () => AssertEverySpecialValue(Generate.FloatingPoint<Decimal128>().Sample(count: 2000, seed: 4)),
+#endif
             () => AssertEverySpecialValue(singles),
             () => AssertEverySpecialValue(halves),
             () => AssertEverySpecialValue(natives));
     }
+
+#if NET11_0_OR_GREATER
+    [Fact]
+    public void FloatingPoint_WithNet11Bounds_ShouldReachBothEndsAndReplayInRange()
+    {
+        Assert.Multiple(
+            AssertRangesAndReplay<BFloat16>,
+            AssertRangesAndReplay<Decimal32>,
+            AssertRangesAndReplay<Decimal64>,
+            AssertRangesAndReplay<Decimal128>);
+    }
+
+    private static void AssertRangesAndReplay<T>() where T : IFloatingPointIeee754<T>, IMinMaxValue<T>
+    {
+        AssertRange(T.One, T.BitIncrement(T.One));
+        AssertRange(T.BitDecrement(T.MaxValue), T.MaxValue);
+        AssertRange(T.Epsilon, T.BitIncrement(T.Epsilon));
+        AssertRange(-T.Epsilon, T.Epsilon);
+
+        var min = -T.CreateChecked(5);
+        var max = T.CreateChecked(10);
+        var generator = Generate.FloatingPoint(min, max);
+        var observed = new List<T>();
+        var property = Property.ForAll(generator, x =>
+        {
+            observed.Add(x);
+            return x < T.One;
+        });
+
+        var failed = property.Check(new CheckOptions { Seed = 28 });
+        Assert.True(failed.IsFalsified);
+        Assert.True(failed.ShrinkAttempts > 0);
+        var replayed = property.Check(new CheckOptions { Replay = Replay.Parse(failed.Replay!.Value.ToString()) });
+
+        Assert.All(observed, x => Assert.InRange(x, min, max));
+        Assert.Equal(failed.Original!.Value, replayed.Original!.Value);
+        Assert.Equal(failed.Minimal!.Value, replayed.Minimal!.Value);
+        Assert.True(failed.Minimal.Value >= T.One);
+
+        static void AssertRange(T lo, T hi)
+        {
+            var bounded = Generate.FloatingPoint(lo, hi);
+            var samples = bounded.Sample(count: 500, seed: 5);
+            Assert.All(samples, x => Assert.InRange(x, lo, hi));
+            Assert.Contains(lo, samples);
+            Assert.Contains(hi, samples);
+            AssertEveryReplayedVariantStaysInRange(bounded, lo, hi);
+        }
+    }
+#endif
 
     private static void AssertEverySpecialValue<T>(IReadOnlyList<T> samples) where T : IFloatingPointIeee754<T>, IMinMaxValue<T> =>
         Assert.Multiple(

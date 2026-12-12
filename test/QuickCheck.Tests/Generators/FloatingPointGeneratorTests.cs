@@ -243,6 +243,26 @@ public sealed class FloatingPointGeneratorTests
                 $"{ValueFormatter.Format(expectation.Value)} decomposed to {actual}, expected {expectation.Expected}");
         })).ToArray());
 
+#if NET11_0_OR_GREATER
+    [Fact]
+    public void Ieee754Format_ForNet11Types_ShouldDeriveTheFormatAndRoundTripValues()
+    {
+        AssertFormat<BFloat16>(2, 8, -133, 120);
+        AssertFormat<Decimal32>(10, 7, -101, 90);
+        AssertFormat<Decimal64>(10, 16, -398, 369);
+        AssertFormat<Decimal128>(10, 34, -6176, 6111);
+
+        static void AssertFormat<T>(int radix, int precision, int minExponent, int maxExponent)
+            where T : IFloatingPointIeee754<T>, IMinMaxValue<T>
+        {
+            var format = Ieee754Format<T>.Instance;
+            Assert.Equal((radix, precision, minExponent, maxExponent),
+                (format.Radix, format.Precision, format.MinExponent, format.MaxExponent));
+            AssertDecomposeRoundTrips(format, Generate.FloatingPoint<T>(), radix, maxExponent);
+        }
+    }
+#endif
+
     [Fact]
     public void Ieee754Format_ForEveryBuiltInType_ShouldDeriveTheIeeeConstants()
     {

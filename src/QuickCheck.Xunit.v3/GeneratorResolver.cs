@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -319,6 +320,13 @@ internal sealed class GeneratorResolver
         {
             return GeneratorReflection.FloatingPoint(type);
         }
+
+#if NET11_0_OR_GREATER
+        if (type == typeof(BFloat16) || type == typeof(Decimal32) || type == typeof(Decimal64) || type == typeof(Decimal128))
+        {
+            return GeneratorReflection.FloatingPoint(type);
+        }
+#endif
 
         if (type == typeof(decimal))
         {

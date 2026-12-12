@@ -265,7 +265,9 @@ The built-in generators use fixed scalar ranges. The recipes that call `StringIn
 
 ### Floating point
 
-`Generate.FloatingPoint<T>()` covers every `IFloatingPointIeee754<T>` with a `MinValue` and `MaxValue` (`double`, `float`, `Half`, `NFloat`), and `Generate.Decimal()` covers `decimal`. A value is drawn as an integer significand times a power of the radix (2, or 10 for `decimal`), small exponents and short significands most often, so values print short: about 60% of doubles are integers and about a third have an exponent within ±7 (values like 0.375, 1.5 and 96). The rest spread over the whole exponent range, so about 8% are above 1e100, 2% are subnormal and 2.5% are non-finite.
+`Generate.FloatingPoint<T>()` and `Generate.FloatingPoint(min, max)` support IEEE 754 types that implement `IFloatingPointIeee754<T>` and `IMinMaxValue<T>`. These include `double`, `float`, `Half` and `NFloat`. On .NET 11 you can also use `BFloat16`, `Decimal32`, `Decimal64` and `Decimal128` from `System.Numerics`. For C# `decimal`, use `Generate.Decimal()`.
+
+A value is drawn as an integer significand times a power of the radix (2 for binary types, 10 for decimal types), small exponents and short significands most often, so values print short: about 60% of doubles are integers and about a third have an exponent within ±7 (values like 0.375, 1.5 and 96). The rest spread over the whole exponent range, so about 8% are above 1e100, 2% are subnormal and 2.5% are non-finite.
 
 The full-range generator forces NaN, both infinities, `MinValue`, `MaxValue`, `Epsilon` of either sign and -0.0 one draw in sixteen between them. A bounded range forces its bounds and whichever of those lie within it, never produces NaN, and produces an infinity only when that bound is infinite. Bounds are sign-aware for zero: `FloatingPoint(0.0, 10.0)` never yields -0.0. The sign is drawn uniformly when the range spans zero, however narrow a side is, so `FloatingPoint(-0.0, 10.0)`, whose negative side holds nothing but -0.0, yields -0.0 half the time.
 

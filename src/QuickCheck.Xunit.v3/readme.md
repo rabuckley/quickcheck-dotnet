@@ -69,7 +69,7 @@ A parameter's generator is found, in order, from:
 
 A `System.Text.Rune` parameter draws a Unicode scalar from `Generate.Rune()`. A `string` parameter still draws arbitrary UTF-16 code units from `Generate.String()`. For well-formed strings, use `[Generator(nameof(Text))]` on the parameter with `private static Generator<string> Text => Generate.UnicodeString();` on the test class.
 
-A `double`, `float`, `Half` or `NFloat` parameter draws from the full range, so it gets `NaN`, both infinities and `-0.0` as well as finite values. For finite values only, or any narrower range, name a generator built from `Generate.FloatingPoint(min, max)` with `[Generator]`.
+On .NET 11, `[Property]` also resolves `BFloat16`, `Decimal32`, `Decimal64` and `Decimal128` from `System.Numerics`. Each IEEE 754 parameter draws from the full range, so it gets `NaN`, both infinities and `-0.0` as well as finite values. For finite values only, or any narrower range, name a generator built from `Generate.FloatingPoint(min, max)` with `[Generator]`.
 
 ```csharp
 public sealed class AccountTests
