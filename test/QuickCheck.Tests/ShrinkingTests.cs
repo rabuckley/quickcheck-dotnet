@@ -46,6 +46,53 @@ public sealed class ShrinkingTests
     }
 
     [Fact]
+    public void Shrinking_WithALongRemovableSuffix_ShouldReachTheMinimumWithinASmallAttemptBudget()
+    {
+        // Arrange
+        // Seed 2 starts with 256 items. Replaying a deletion pads the tail with zeros
+        // until the length itself shrinks, so deleting one at a time would exhaust the budget.
+        var generator =
+            from length in Generate.Between(0, 256)
+            from items in Generate.Between(0, 1000).List(length, length)
+            select items;
+        var property = Property.ForAll(generator, static items => items.All(static x => x < 100));
+        var options = new CheckOptions { Seed = 2, RunCount = 1, MaxShrinkAttempts = 128 };
+
+        // Act
+        var result = property.Check(options);
+        var replay = property.Check(options with { Replay = result.Replay });
+
+        // Assert
+        Assert.True(result.IsFalsified);
+        Assert.Equal(256, result.Original.Value.Count);
+        Assert.Equal([100], result.Minimal.Value);
+        Assert.Equal(ShrinkLimit.None, result.ShrinkLimit);
+        Assert.True(replay.IsFalsified);
+        Assert.Equal(result.Original.Value, replay.Original.Value);
+        Assert.Equal(result.Minimal.Value, replay.Minimal.Value);
+        Assert.Equal(result.ShrinkAttempts, replay.ShrinkAttempts);
+    }
+
+    [Fact]
+    public void Shrinking_WhenDeletingABatchWouldLoseTheFailure_ShouldRetryASingleSpan()
+    {
+        // Arrange
+        // Deleting the last item succeeds. Deleting the next two together clears
+        // the second item and loses the failure, but deleting just the third works.
+        var property = Property.ForAll(Generate.Between(0, 1000).List(4, 4), static items => items[1] == 0);
+
+        // Act
+        var result = property.Check(Seeded with { MaxShrinkAttempts = 4 });
+
+        // Assert
+        Assert.True(result.IsFalsified);
+        var original = result.Original.Value;
+        Assert.All(original, static item => Assert.NotEqual(0, item));
+        Assert.Equal([original[0], original[1], 0, 0], result.Minimal.Value);
+        Assert.Equal(ShrinkLimit.Attempts, result.ShrinkLimit);
+    }
+
+    [Fact]
     public void Shrinking_WithAList_ShouldDeleteElementsAndShrinkTheRest()
     {
         // Arrange

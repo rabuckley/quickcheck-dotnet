@@ -69,6 +69,7 @@ internal sealed class Shrinker<T>
     private async ValueTask<bool> DeleteSpansAsync()
     {
         var improved = false;
+        var batchSize = 1;
 
         for (var i = _best.Spans.Count - 1; i >= 0; i--)
         {
@@ -77,7 +78,16 @@ internal sealed class Shrinker<T>
                 break;
             }
 
-            var span = _best.Spans[i];
+            // After a successful deletion, double the number of adjacent draws we try
+            // together. Each replay can rebuild the entire collection, even when only
+            // one element changes, because a short prefix is padded with zeros.
+            var first = i;
+            while (first > 0 && i - first + 1 < batchSize && _best.Spans[first - 1].End == _best.Spans[first].Start)
+            {
+                first--;
+            }
+
+            var span = new ChoiceSpan(_best.Spans[first].Start, _best.Spans[i].End);
             var candidate = new List<Choice>(_best.Choices.Count - span.Length);
 
             for (var j = 0; j < _best.Choices.Count; j++)
@@ -91,9 +101,18 @@ internal sealed class Shrinker<T>
             if (await TryAcceptAsync(candidate).ConfigureAwait(false))
             {
                 improved = true;
-                // The span list was rebuilt from the accepted replay; carry on
-                // from the same position, clamped to the new count.
-                i = Math.Min(i, _best.Spans.Count);
+                batchSize = 2 * (i - first + 1);
+                // The accepted replay rebuilt the spans. Resume before the deleted batch.
+                i = Math.Min(first, _best.Spans.Count);
+            }
+            else
+            {
+                batchSize = 1;
+                if (first < i)
+                {
+                    // A rejected batch may still contain removable individual draws.
+                    i++;
+                }
             }
         }
 
@@ -195,6 +214,11 @@ internal sealed class Shrinker<T>
     private async ValueTask<bool> MinimiseDuplicatesAsync()
     {
         var improved = false;
+
+        if (_budget.Exhausted)
+        {
+            return false;
+        }
 
         var groups = _best.Choices
             .Select(static (choice, index) => (choice, index))
