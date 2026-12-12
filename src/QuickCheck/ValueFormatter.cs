@@ -84,6 +84,10 @@ public static class ValueFormatter
                     AppendQuoted(text, '"');
                     break;
 
+                case Rune rune:
+                    _builder.Append("U+").Append(rune.Value.ToString("X4", CultureInfo.InvariantCulture));
+                    break;
+
                 case char character:
                     AppendQuoted(character.ToString(), '\'');
                     break;

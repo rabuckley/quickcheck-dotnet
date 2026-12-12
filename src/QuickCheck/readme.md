@@ -7,6 +7,7 @@ This package is the core library containing generators, properties, shrinking an
 - [Install](#install)
 - [First property](#first-property)
 - [Generators](#generators)
+  - [Unicode text](#unicode-text)
 - [Properties](#properties)
 - [Stateful testing](#stateful-testing)
 - [Reproducing failures](#reproducing-failures)
@@ -61,6 +62,9 @@ Generate.Decimal()                  // any decimal at any scale; Decimal(min, ma
 Generate.Boolean()
 Generate.Char()                     // any UTF-16 code unit, biased towards printable ASCII
 Generate.String(maxLength: 20)      // from Char(); or String(Generate.Between('a', 'z')) for an alphabet
+Generate.Rune()                     // any System.Text.Rune, also Rune(min, max)
+Generate.UnicodeString(maxRunes: 8) // well-formed UTF-16, up to 8 Unicode scalar values
+Generate.MalformedUtf16String()     // exactly one unpaired surrogate
 Generate.Constant(42)
 Generate.Elements("red", "green")   // pick one
 Generate.Enum<DayOfWeek>()
@@ -81,7 +85,7 @@ Generate.TimeSpan()                 // either sign; whole ticks, ms, seconds, mi
 Generate.Guid()
 ```
 
-With `using static QuickCheck.Generate;`, the names `Int32`, `Int64`, `DateTime`, `TimeSpan`, `Guid`, `Decimal`, `String` and `Enum` resolve to factories in expression position. As a result, expressions like `Int32.MaxValue` and `DateTime.UtcNow` fail to compile. Call the factories through `Generate.` instead, or write `int.MaxValue` and `System.DateTime.UtcNow` where you need both.
+With `using static QuickCheck.Generate;`, the names `Int32`, `Int64`, `DateTime`, `TimeSpan`, `Guid`, `Decimal`, `String`, `Rune` and `Enum` resolve to factories in expression position. As a result, expressions like `Int32.MaxValue` and `DateTime.UtcNow` fail to compile. Call the factories through `Generate.` instead, or write `int.MaxValue` and `System.DateTime.UtcNow` where you need both.
 
 Generators compose. Combinators are extension members on `Generator<T>` which means LINQ query syntax works:
 
@@ -179,6 +183,53 @@ static Generator<Expression> Expressions() => Generate.Frequency(
             Expressions(), Expressions(), Expression (left, right) => new Add(left, right)))));
 ```
 
+### Unicode text
+
+`Generate.Char()` draws any UTF-16 code unit. `Generate.String()` draws those units independently, so it can produce unpaired surrogates. For text that must round-trip through a strict encoder, use `Generate.UnicodeString()`.
+
+| Generator | Default bounds (inclusive) | What shrinking preserves |
+| --- | --- | --- |
+| `String()` | 0–64 UTF-16 code units | The bounds on `string.Length` |
+| `UnicodeString()` | 0–64 Unicode scalar values | Well-formed UTF-16 and the bounds on `text.EnumerateRunes().Count()` |
+| `MalformedUtf16String()` | 1–64 UTF-16 code units | Exactly one unpaired high or low surrogate and the bounds on `string.Length` |
+
+`Generate.Rune()` can draw any Unicode scalar, including unassigned code points and noncharacters. Half the draws come from printable ASCII, a tenth from Combining Diacritical Marks (U+0300–U+036F), a fifth from the full Basic Multilingual Plane (BMP) excluding surrogates and a fifth from the supplementary planes. Shrinking aims for `a`. A bounded `Generate.Rune(min, max)` skips U+D800–U+DFFF and shrinks towards `min`. Reports show a rune as a code point such as `U+1F600`.
+
+```csharp
+using System.Text;
+
+var supplementary = Generate.Rune(new Rune(0x10000), new Rune(0x10FFFF));
+var pairs = Generate.UnicodeString(supplementary, minRunes: 2, maxRunes: 2);
+var utf8 = new UTF8Encoding(false, throwOnInvalidBytes: true);
+Property.ForAll(pairs, text =>
+    text.Length == 4 && text == utf8.GetString(utf8.GetBytes(text))).Assert();
+```
+
+Use `minRunes` and `maxRunes` for `UnicodeString`. Each supplementary scalar takes two UTF-16 code units. Shrinking removes or replaces whole scalars, so it cannot split a pair. `MalformedUtf16String` inserts one surrogate anywhere in a string of BMP scalars. Those neighbours cannot pair with it. Its `minLength` must be at least one. Set `maxLength: 1` to generate only lone surrogates.
+
+A grapheme cluster can contain several scalars. Generate the pieces together to keep the structure you need during shrinking. Here `combining` always has a base letter and one to three combining marks, `cluster` is one text element, and `mixed` pairs a Latin letter with a Greek, Cyrillic, Arabic or Han character.
+
+```csharp
+var marks = Generate.String(Generate.Elements("\u0301\u0308\u0327"), minLength: 1, maxLength: 3);
+var combining = Generate.Build(Generate.Elements("ae"), marks, (letter, accents) => letter + accents);
+var cluster = Generate.OneOf(combining, Generate.Elements("🇬🇧", "👩\u200D💻", "👍🏽"));
+var mixed = Generate.Build(Generate.Elements("ab"), Generate.Elements("ΩЖش漢"), (x, y) => $"{x}{y}");
+
+Property.ForAll(cluster, text =>
+    System.Globalization.StringInfo.ParseCombiningCharacters(text).Length == 1).Assert();
+```
+
+For normalization, choose inputs with known compositions and compatibility mappings. Use `FormC`, `FormD`, `FormKC` or `FormKD`. Applying `Normalize` to the whole string in `Select` reapplies the form after every shrink. Normalization can change the scalar count.
+
+```csharp
+var inputs = Generate.Elements("e\u0301", "é", "각", "ﬁ", "①");
+var form = NormalizationForm.FormKC;
+var normalized = inputs.Select(text => text.Normalize(form));
+Property.ForAll(normalized, text => text.IsNormalized(form)).Assert();
+```
+
+The built-in generators use fixed scalar ranges. The recipes that call `StringInfo` or `Normalize` rely on the runtime's Unicode data and globalization settings. Their results can vary across environments, including on replay. Some platforms reject noncharacters such as U+FFFE during normalization even though they are valid scalars.
+
 ### Floating point
 
 `Generate.FloatingPoint<T>()` covers every `IFloatingPointIeee754<T>` with a `MinValue` and `MaxValue` (`double`, `float`, `Half`, `NFloat`), and `Generate.Decimal()` covers `decimal`. A value is drawn as an integer significand times a power of the radix (2, or 10 for `decimal`), small exponents and short significands most often, so values print short: about 60% of doubles are integers and about a third have an exponent within ±7 (values like 0.375, 1.5 and 96). The rest spread over the whole exponent range, so about 8% are above 1e100, 2% are subnormal and 2.5% are non-finite.
@@ -233,7 +284,7 @@ A failure found through the constant branch minimises to that constant rather th
 
 ### Collection sizes
 
-`List`, `Array`, `Memory`, `String`, `HashSet`, and `Dictionary` default to lengths between 0 and 64, but they do not draw uniformly from that range. They aim for an average length of about `minLength + 5` (or `2 * minLength`, if that is larger), never more than the middle of the range, and longer collections get rarer geometrically. This keeps examples small enough to run and shrink quickly. When length matters to your property, raise `minLength` rather than `maxLength` and use [`Classify`](#statistics) to check the distribution you are actually getting.
+`List`, `Array`, `Memory`, `String`, `UnicodeString`, `HashSet`, and `Dictionary` default to lengths between 0 and 64, but they do not draw uniformly from that range. They aim for an average length of about `minLength + 5` (or `2 * minLength`, if that is larger), never more than the middle of the range, and longer collections get rarer geometrically. This keeps examples small enough to run and shrink quickly. When length matters to your property, raise `minLength` rather than `maxLength` and use [`Classify`](#statistics) to check the distribution you are actually getting.
 
 For `HashSet` and `Dictionary` the length counts distinct elements or keys, under the type's default equality. Each new element or entry draws up to ten candidates, skipping duplicates (and null keys). Once the collection holds `minLength` entries, ten skips end it, so a small domain caps the size rather than failing: `Generate.Boolean().HashSet()` stops at two elements and never discards. Before that, ten skips discard the example, so a `minLength` above the number of distinct values the generator can produce discards every example.
 

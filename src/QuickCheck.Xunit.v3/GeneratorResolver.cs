@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace QuickCheck.Xunit;
 
@@ -260,6 +261,11 @@ internal sealed class GeneratorResolver
         if (type == typeof(char))
         {
             return Generate.Char();
+        }
+
+        if (type == typeof(Rune))
+        {
+            return Generate.Rune();
         }
 
         if (type == typeof(string))

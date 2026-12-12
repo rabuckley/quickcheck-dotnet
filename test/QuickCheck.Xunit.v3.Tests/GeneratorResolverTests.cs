@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 
 // The notnull constraint is a warning, not an error, and the dictionary generator redraws null
 // keys, so a Dictionary<int?, string> parameter is legal.
@@ -144,6 +145,7 @@ public sealed class GeneratorResolverTests
         public void Counted(int x) => _ = x;
         public void Named_private([Generator("Helper")] int x) => _ = x;
         public void Stocked(IStock stock) => _ = stock;
+        public void Scalars(Rune rune, Rune? maybe, Rune[] runes) => _ = (rune, maybe, runes);
         public void Temporal(DateTime moment, DateTimeOffset instant, DateOnly date, TimeOnly time, TimeSpan span, Guid id, DateTime? maybe) =>
             _ = (moment, instant, date, time, span, id, maybe);
         public void Fractional(double x, float y, Half z, NFloat w, decimal amount, double? maybe, List<double> xs, Quote quote) =>
@@ -191,6 +193,17 @@ public sealed class GeneratorResolverTests
         Assert.Contains(customers, static c => c.Work is not null);
         Assert.Contains(customers, static c => c.Home.Flat is null);
         Assert.Contains(customers, static c => c.Previous.Count > 1);
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithRuneParameters_ShouldUseTheBuiltInGenerator()
+    {
+        var samples = Arguments(nameof(Samples.Scalars)).Sample(count: 100, seed: 5);
+
+        Assert.Contains(samples, static a => a.Values[0] is Rune { IsBmp: false });
+        Assert.Contains(samples, static a => a.Values[1] is null);
+        Assert.Contains(samples, static a => a.Values[1] is Rune);
+        Assert.All(samples, static a => Assert.IsType<Rune[]>(a.Values[2]));
     }
 
     [Fact]
