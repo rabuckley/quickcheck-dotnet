@@ -96,6 +96,8 @@ The hard part of property-based testing is identifying what the properties of yo
 - **A reference implementation.** Your optimised algorithm should agree with the slow, obviously-correct one on every input. The "oracle" can be a naive loop, an old implementation you're replacing, or a call to a well-tested library.
 - **It doesn't throw.** For all inputs of this shape, the code completes without throwing an exception. Parsers, validators and anything handling untrusted input benefit from this.
 
+The [timestamp oracle example](examples/TimestampOracle/README.md) shows how to check against a reference model, replay a deliberately introduced bug, and use Stryker.NET to spot gaps in the generated cases.
+
 ## Why this library
 
 This library has made a few important choices:

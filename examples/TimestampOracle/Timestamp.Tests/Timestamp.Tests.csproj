@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <ProjectReference Include="../Timestamp.Core/Timestamp.Core.csproj" />
+    <ProjectReference Include="../../../src/QuickCheck/QuickCheck.csproj" />
+  </ItemGroup>
+</Project>
