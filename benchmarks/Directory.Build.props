@@ -1,0 +1,9 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove($(MSBuildThisFile), $(MSBuildThisFileDirectory)..))" />
+
+  <!-- The benchmark executable and BenchmarkDotNet's generated projects each
+       set TargetFramework. They cannot also inherit the solution's net9.0 leg. -->
+  <PropertyGroup>
+    <TargetFrameworks />
+  </PropertyGroup>
+</Project>
