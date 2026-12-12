@@ -34,21 +34,42 @@ public sealed class CommandSequencePropertyTests
             var asyncSequences = Generate.AsyncCommandSequence<int, List<int>>(
                 () => 0, _ => steps.Select(step => (IAsyncCommand<int, List<int>>)step), length);
 
+            // The shrinker can reject a throwing candidate as a different failure.
+            var executionErrors = new List<Exception>();
             var observed = new List<(Step[] Steps, List<int> Trace, int Final)>();
             var result = Property.ForAll(sync, sequence =>
             {
                 var trace = new List<int>();
-                observed.Add((sequence.Commands.Cast<Step>().ToArray(), trace, sequence.Run(trace)));
+                try
+                {
+                    observed.Add((sequence.Commands.Cast<Step>().ToArray(), trace, sequence.Run(trace)));
+                }
+                catch (Exception error)
+                {
+                    executionErrors.Add(error);
+                    throw;
+                }
+
                 return sequence.Commands.Count < threshold;
             }).Check(options);
 
             var asyncResult = await Property.ForAll(asyncSequences, async sequence =>
             {
                 var trace = new List<int>();
-                observed.Add((sequence.Commands.Cast<Step>().ToArray(), trace, await sequence.RunAsync(trace)));
+                try
+                {
+                    observed.Add((sequence.Commands.Cast<Step>().ToArray(), trace, await sequence.RunAsync(trace)));
+                }
+                catch (Exception error)
+                {
+                    executionErrors.Add(error);
+                    throw;
+                }
+
                 return sequence.Commands.Count < threshold;
             }).CheckAsync(options);
 
+            Assert.Empty(executionErrors);
             Assert.True(result.IsFalsified);
             Assert.True(asyncResult.IsFalsified);
             Assert.Null(result.Minimal!.Exception);
