@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -150,6 +151,10 @@ public sealed class GeneratorResolverTests
             _ = (moment, instant, date, time, span, id, maybe);
         public void Fractional(double x, float y, Half z, NFloat w, decimal amount, double? maybe, List<double> xs, Quote quote) =>
             _ = (x, y, z, w, amount, maybe, xs, quote);
+#if NET11_0_OR_GREATER
+        public void Net11Fractional(BFloat16 binary, Decimal32 small, Decimal64 medium, Decimal128 large) =>
+            _ = (binary, small, medium, large);
+#endif
         public static Generator<string> Text => Generate.Constant("test class");
         public static Generator<int> Big => Generate.Between(1000, 1099);
     }
@@ -226,6 +231,26 @@ public sealed class GeneratorResolverTests
         Assert.Contains(samples, static a => a.Values[6] is DateTime);
         Assert.Equal(100, samples.Select(static a => (Guid)a.Values[5]!).Distinct().Count());
     }
+
+#if NET11_0_OR_GREATER
+    [Fact]
+    public void GeneratorResolver_WithNet11FloatingPointParameters_ShouldUseUnboundedGenerators()
+    {
+        var samples = Arguments(nameof(Samples.Net11Fractional)).Sample(count: 2000, seed: 6);
+
+        AssertUnbounded<BFloat16>(0);
+        AssertUnbounded<Decimal32>(1);
+        AssertUnbounded<Decimal64>(2);
+        AssertUnbounded<Decimal128>(3);
+
+        void AssertUnbounded<T>(int index) where T : IFloatingPointIeee754<T>
+        {
+            var values = samples.Select(a => Assert.IsType<T>(a.Values[index])).ToArray();
+            Assert.Contains(values, T.IsNaN);
+            Assert.Contains(values, T.IsFinite);
+        }
+    }
+#endif
 
     [Fact]
     public void GeneratorResolver_WithFloatingPointParameters_ShouldUseTheBuiltInGenerators()
