@@ -1,6 +1,6 @@
 # QuickCheck benchmarks
 
-Run the standalone BenchmarkDotNet project from the repository root with the .NET 10 SDK selected by `global.json`. It targets `net10.0`, uses the installed .NET 10 runtime and is excluded from the shipping solution. Only the benchmark project references BenchmarkDotNet.
+Run the standalone BenchmarkDotNet project from the repository root with the .NET 11 SDK selected by `global.json`. It targets `net10.0`, uses the installed .NET 10 runtime and is excluded from the shipping solution. Only the benchmark project references BenchmarkDotNet.
 
 ## Run
 

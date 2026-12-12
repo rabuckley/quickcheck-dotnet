@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 #
 # Verifies that `dotnet pack` produced exactly the packages this repository
-# publishes, at the version named by a release tag, and that each carries the
-# repository metadata a debugger needs.
+# publishes, at the version named by a release tag, with each target's assembly,
+# docs and symbols and the repository metadata a debugger needs.
 #
 #   eng/verify-release-packages.sh v1.2.3 ./packages
 
 set -euo pipefail
 
 readonly PACKAGE_IDS=(QuickCheck QuickCheck.Xunit.v3)
+readonly TARGETS=(net9.0 net10.0 net11.0)
 readonly RELEASE_URL="https://github.com/rabuckley/quickcheck-dotnet/releases/tag"
 
 if [ "$#" -ne 2 ]; then
@@ -39,11 +40,25 @@ if [ "$expected" != "$packed" ]; then
   exit 1
 fi
 
-# `PublishRepositoryUrl` derives the repository url from the git remote at pack
-# time. A remote SourceLink cannot map to a host drops the url and keeps the
-# commit, so the package still validates and installs but cannot be stepped
-# into; check both attributes rather than the element's presence.
+verify_asset() {
+  local package="$1" path="$2"
+  if ! unzip -Z1 "$directory/$package" "$path" >/dev/null 2>&1; then
+    echo "$package is missing $path" >&2
+    exit 1
+  fi
+}
+
 for id in "${PACKAGE_IDS[@]}"; do
+  for target in "${TARGETS[@]}"; do
+    verify_asset "$id.$version.nupkg" "lib/$target/$id.dll"
+    verify_asset "$id.$version.nupkg" "lib/$target/$id.xml"
+    verify_asset "$id.$version.snupkg" "lib/$target/$id.pdb"
+  done
+
+  # `PublishRepositoryUrl` derives the repository url from the git remote at pack
+  # time. A remote SourceLink cannot map to a host drops the url and keeps the
+  # commit, so the package still validates and installs but cannot be stepped
+  # into; check both attributes rather than the element's presence.
   nuspec="$(unzip -p "$directory/$id.$version.nupkg" "$id.nuspec")"
   repository="$(grep -o '<repository [^>]*>' <<<"$nuspec" || true)"
 
