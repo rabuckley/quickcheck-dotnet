@@ -486,4 +486,49 @@ public sealed class StatisticsTests
         Assert.Equal(PropertyOutcome.Falsified, result.Outcome);
         return result.Minimal!.Exception!;
     }
+    [Fact]
+    public void Check_WithDiscardsAndFailures_ShouldCountOnlyPassingExamples()
+    {
+        var generator = Generate.Between(0, 15);
+        for (ulong seed = 0; seed < 32; seed++)
+        {
+            var options = new CheckOptions { Seed = seed, RunCount = 64 };
+            var failureValue = seed % 2 == 0 ? 15 : -1;
+            var observed = new List<int>();
+            var result = Property.ForAll(generator, value =>
+            {
+                observed.Add(value);
+                Property.Label("all");
+                Property.Classify(value % 2 == 0, "selected");
+                Property.Classify(value % 3 == 0, "selected");
+                Property.Collect("bucket", (value % 4).ToString());
+                Property.Assume(value > 2);
+                return value != failureValue;
+            }).Check(options);
+
+            // Exclude the failure and all subsequent shrink attempts.
+            var prefix = observed.TakeWhile(x => x != failureValue).ToList();
+            var passed = prefix.Where(x => x > 2).ToList();
+            var failed = prefix.Count < observed.Count;
+            Assert.Equal(failed ? PropertyOutcome.Falsified : PropertyOutcome.Passed, result.Outcome);
+            Assert.Equal(passed.Count, result.TestsRun);
+            Assert.Equal(prefix.Count - passed.Count, result.Discards);
+            if (!failed)
+            {
+                Assert.Equal(options.RunCount, passed.Count);
+            }
+
+            if (passed.Count == 0)
+            {
+                Assert.Empty(result.Statistics.Labels);
+                Assert.Empty(result.Statistics.Tables);
+                continue;
+            }
+
+            Assert.Equal(passed.Count, result.Statistics.Labels["all"]);
+            Assert.Equal(passed.Count(x => x % 2 == 0 || x % 3 == 0), result.Statistics.Labels["selected"]);
+            var buckets = passed.CountBy(x => (x % 4).ToString()).ToDictionary();
+            Assert.Equal(buckets, result.Statistics.Tables["bucket"]);
+        }
+    }
 }
