@@ -5,6 +5,23 @@ namespace QuickCheck.Tests.Choices;
 public sealed class ChoiceSourceTests
 {
     [Fact]
+    public void ForSampling_ShouldEnforceTheChoiceLimitWithoutRecordingChoicesOrSpans()
+    {
+        var source = ChoiceSource.ForSampling(Xoshiro256StarStar.ForRun(seed: 42, run: 0));
+        var bit = Generate.Boolean();
+
+        for (var i = 0; i < ChoiceSource.MaxChoices; i++)
+        {
+            source.Draw(bit);
+        }
+
+        Assert.True(source.NextBoolean(1));
+        Assert.Throws<DiscardException>(() => source.NextChoice(1));
+        Assert.Empty(source.Recorded);
+        Assert.Empty(source.Spans);
+    }
+
+    [Fact]
     public void ForceChoice_WhenGenerating_ShouldRecordTheForcedValue()
     {
         // Arrange

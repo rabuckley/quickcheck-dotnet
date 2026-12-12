@@ -373,6 +373,49 @@ public sealed class GenerateTests
     }
 
     [Fact]
+    public void Sample_WithDependentDraws_ShouldMatchTheCheckedAndReplayedCounterexample()
+    {
+        // Arrange
+        var generator =
+            from n in Generate.Between(1, 10)
+            from items in Generate.Between(-n, n).List(n, n + 2)
+            select items;
+        var property = Property.ForAll(generator, static items => items.Count < 3);
+
+        // Act
+        var samples = generator.Sample(count: 2, seed: 42);
+        var result = property.Check(new CheckOptions { Seed = 42 });
+        var replay = property.Check(new CheckOptions { Replay = new Replay(42, 1) });
+
+        // Assert
+        Assert.Equal([-1], samples[0]);
+        Assert.Equal([4, 5, -4, 4, -10, -8, 5, 1, -9, 0, 0, -3], samples[1]);
+        Assert.True(result.IsFalsified);
+        Assert.True(replay.IsFalsified);
+        Assert.Equal(samples[1], result.Original.Value);
+        Assert.Equal(samples[1], replay.Original.Value);
+        Assert.Equal([0, 0, 0], result.Minimal.Value);
+        Assert.Equal(result.Minimal.Value, replay.Minimal.Value);
+    }
+
+    [Fact]
+    public async Task Sample_WhenCalledConcurrently_ShouldGiveEveryDrawItsOwnSource()
+    {
+        // Arrange
+        var generator = Generate.From(static source => (Source: source, Value: source.NextChoice(ulong.MaxValue)));
+        var expected = generator.Sample(count: 32, seed: 42);
+
+        // Act
+        var batches = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
+            Task.Run(() => generator.Sample(count: 32, seed: 42))));
+
+        // Assert
+        Assert.Distinct(batches.Append(expected).SelectMany(batch => batch).Select(item => item.Source));
+        Assert.All(batches, batch =>
+            Assert.Equal(expected.Select(item => item.Value), batch.Select(item => item.Value)));
+    }
+
+    [Fact]
     public void Build_WithMemberGenerators_ShouldDrawEachInOrder()
     {
         // Arrange
