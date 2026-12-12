@@ -52,7 +52,7 @@ public abstract class Generator<T>
                     $"Only {samples.Count} of {count} samples could be generated; the generator discards too many values.");
             }
 
-            var source = ChoiceSource.FromRandom(Xoshiro256StarStar.ForRun(seed, run));
+            var source = ChoiceSource.ForSampling(Xoshiro256StarStar.ForRun(seed, run));
 
             try
             {

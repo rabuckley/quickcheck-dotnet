@@ -9,8 +9,9 @@ namespace QuickCheck.Choices;
 /// <remarks>
 /// <para>
 /// A source either invents choices from a seeded pseudo-random number generator, when generating, or
-/// replays a recorded prefix, when shrinking or reproducing, and in both cases records exactly what
-/// was consumed. When a replayed prefix runs out, the source supplies the simplest choice, 0, rather
+/// replays a recorded prefix, when shrinking or reproducing. Property checks record the choices
+/// consumed. Sampling only counts them to enforce the same limit on example size.
+/// When a replayed prefix runs out, the source supplies the simplest choice, 0, rather
 /// than failing, which lets a shrunk choice sequence that is too short still describe a valid,
 /// smaller value.
 /// </para>
@@ -40,33 +41,42 @@ public sealed class ChoiceSource
 
     private readonly IReadOnlyList<Choice>? _prefix;
     private readonly Xoshiro256StarStar? _random;
-    private readonly List<Choice> _recorded = [];
-    private readonly List<ChoiceSpan> _spans = [];
-    private readonly Stack<int> _openSpans = new();
+    private readonly List<Choice>? _recorded;
+    private readonly List<ChoiceSpan>? _spans;
+    private int _count;
 
-    private ChoiceSource(IReadOnlyList<Choice>? prefix, Xoshiro256StarStar? random)
+    private ChoiceSource(IReadOnlyList<Choice>? prefix, Xoshiro256StarStar? random, bool record)
     {
         _prefix = prefix;
         _random = random;
+
+        if (record)
+        {
+            _recorded = [];
+            _spans = [];
+        }
     }
 
     internal static ChoiceSource FromRandom(Xoshiro256StarStar random) =>
-        new(prefix: null, random);
+        new(prefix: null, random, record: true);
+
+    internal static ChoiceSource ForSampling(Xoshiro256StarStar random) =>
+        new(prefix: null, random, record: false);
 
     /// <summary>
     /// Creates a source that replays <paramref name="prefix"/> and then pads
     /// with minimal choices.
     /// </summary>
     internal static ChoiceSource FromPrefix(IReadOnlyList<Choice> prefix) =>
-        new(prefix, random: null);
+        new(prefix, random: null, record: true);
 
-    internal IReadOnlyList<Choice> Recorded => _recorded;
+    internal IReadOnlyList<Choice> Recorded => _recorded ?? [];
 
-    internal IReadOnlyList<ChoiceSpan> Spans => _spans;
+    internal IReadOnlyList<ChoiceSpan> Spans => _spans ?? [];
 
     /// <summary>
-    /// Draws a value from the specified generator, recording the choices it consumes as one structural
-    /// span.
+    /// Draws a value from the specified generator. During a property check the choices it consumes
+    /// form one structural span.
     /// </summary>
     /// <typeparam name="T">The type of value to draw.</typeparam>
     /// <param name="generator">The generator to draw from.</param>
@@ -77,7 +87,12 @@ public sealed class ChoiceSource
     {
         ArgumentNullException.ThrowIfNull(generator);
 
-        _openSpans.Push(_recorded.Count);
+        if (_spans is null)
+        {
+            return generator.Generate(this);
+        }
+
+        var start = _count;
 
         try
         {
@@ -85,15 +100,13 @@ public sealed class ChoiceSource
         }
         finally
         {
-            var start = _openSpans.Pop();
-
             // Empty spans carry no structure worth deleting, and a wrapper whose body is one draw
             // of an inner generator (Select, Deferred, a filter whose first candidate passes)
             // closes on the bounds the inner span just closed on; one span carries the structure
             // of both, and a second only costs the shrinker repeated attempts.
-            var span = new ChoiceSpan(start, _recorded.Count);
+            var span = new ChoiceSpan(start, _count);
 
-            if (_recorded.Count > start && (_spans.Count == 0 || _spans[^1] != span))
+            if (_count > start && (_spans.Count == 0 || _spans[^1] != span))
             {
                 _spans.Add(span);
             }
@@ -198,27 +211,22 @@ public sealed class ChoiceSource
 
     private void ThrowIfFull()
     {
-        if (_recorded.Count >= MaxChoices)
+        if (_count >= MaxChoices)
         {
             throw new DiscardException("Example exceeded the maximum number of choices.");
         }
     }
 
-    // Replays the prefix while one remains, otherwise records the value the caller generated (or
-    // the padding 0 it passed when there is no random source).
+    // Count each choice even when sampling skips the recording. Once a replay prefix runs out,
+    // the caller supplies the padding value 0 in place of a random draw.
     private ulong ReplayOrRecord(ulong generated, ulong maxInclusive)
     {
-        var index = _recorded.Count;
+        var index = _count++;
         var value = _prefix is not null && index < _prefix.Count
             ? Math.Min(_prefix[index].Value, maxInclusive)
             : generated;
 
-        return Record(value, maxInclusive);
-    }
-
-    private ulong Record(ulong value, ulong maxInclusive)
-    {
-        _recorded.Add(new Choice(value, maxInclusive));
+        _recorded?.Add(new Choice(value, maxInclusive));
         return value;
     }
 
