@@ -81,6 +81,10 @@ Generate.DateOnly()                 // mostly 1900-2100, sometimes the bounds
 Generate.TimeOnly()                 // often round, sometimes the bounds
 Generate.DateTimeOffset()           // any whole-minute offset, mostly whole hours; sometimes the bounds verbatim
 Generate.DateTimeOffset(offset)     // every instant that one offset can represent
+Generate.TimeZone(zones)            // one of the supplied TimeZoneInfo values
+Generate.AmbiguousTime(zone, min, max) // repeated wall times, inclusive local dates
+Generate.InvalidTime(zone, min, max)   // skipped wall times, inclusive local dates
+Generate.TransitionInstant(zone, min, max) // offset changes and adjacent ticks, inclusive UTC dates
 Generate.TimeSpan()                 // either sign; whole ticks, ms, seconds, minutes, hours or days
 Generate.Guid()
 ```
@@ -304,6 +308,38 @@ A fixed offset trims whichever end of the range would push the local clock time 
 `Generate.TimeSpan()` picks a unit (ticks, milliseconds, seconds, minutes, hours or days) and then a whole number of it of either sign, small counts most often, so spans of every scale appear and a shrunk span is a round one.
 
 Reports print dates and times in ISO form down to the tick (`2000-01-01T00:00:00.0000001`), since the default `DateTime` and `TimeOnly` formats would hide the fraction.
+
+### Time zone transitions
+
+A clock that moves back can show the same wall time twice. To test both interpretations, pair the local time with each reported offset and check that the resulting instant maps back to the same local time.
+
+```csharp
+var min = new DateOnly(2024, 1, 1);
+var max = new DateOnly(2024, 12, 31);
+var zones = Generate.TimeZone(
+    TimeZoneInfo.FindSystemTimeZoneById("America/New_York"),
+    TimeZoneInfo.FindSystemTimeZoneById("Australia/Lord_Howe"));
+
+var overlaps =
+    from zone in zones
+    from local in Generate.AmbiguousTime(zone, min, max)
+    select (zone, local);
+
+var (chosen, wall) = overlaps.Sample(count: 1, seed: 42).Single();
+var instants = chosen.GetAmbiguousTimeOffsets(wall)
+    .Select(offset => new DateTimeOffset(wall, offset).ToUniversalTime())
+    .Where(instant => TimeZoneInfo.ConvertTime(instant, chosen).DateTime == wall)
+    .Order().ToArray();
+// Check instants.Length == 2 before comparing the two interpretations.
+```
+
+`AmbiguousTime` and `InvalidTime` return `DateTimeKind.Unspecified` values on the requested local dates. They preserve `IsAmbiguousTime` or `IsInvalidTime` during shrinking. A gap or overlap can be shorter than an hour, as on Lord Howe Island. To test the switch itself, `TransitionInstant` draws a UTC `DateTimeOffset` at the change or one tick on either side. Both the change and the drawn instant must fall within the inclusive UTC dates.
+
+For historical overlaps, `IsAmbiguousTime` can return `true` even when one of the offsets from `GetAmbiguousTimeOffsets` fails the round-trip check above. For example, this occurs on Linux with .NET 10 in `America/Scoresbysund` on 29 October 2023. `AmbiguousTime` preserves the runtime's classification, so the filtered array can contain fewer than two instants.
+
+Each factory checks the zone's rules at construction and throws `ArgumentException` if no matching transition exists. In a query like the one above, the inner generator is constructed when the zone is drawn, so supply zones that all have a match. Some historical offset changes have no corresponding gap or overlap according to .NET.
+
+`TimeZone` snapshots the supplied sequence, chooses uniformly and shrinks towards the first entry. Keep its order stable for replay. System zone IDs and rules depend on the platform and installed time zone data. Runtime versions can also disagree about historical transitions, as described in the [.NET 11 time zone notes](https://github.com/dotnet/core/blob/main/release-notes/11.0/preview/preview1/libraries.md#timezone-improvements). An update can change the result for the same seed. For reproducible tests, use `TimeZoneInfo.CreateCustomTimeZone` with fixed adjustment rules.
 
 ### Edge values
 
