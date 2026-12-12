@@ -325,6 +325,64 @@ public sealed class StatisticsTests
     }
 
     [Fact]
+    public void Check_WithIntermittentReports_ShouldCountOnlyTheReportingExamples()
+    {
+        // Arrange
+        var n = 0;
+        var property = Property.ForAll(Generate.Constant(42), _ =>
+        {
+            if (++n % 2 == 0)
+            {
+                Property.Collect("command", "Put");
+                Property.Cover(true, 50, "even");
+            }
+        });
+
+        // Act
+        var result = property.Check(Hundred);
+
+        // Assert
+        Assert.Equal(PropertyOutcome.Passed, result.Outcome);
+        Assert.Equal(100, result.TestsRun);
+        Assert.Equal(0, result.Discards);
+        Assert.Equal(50, result.Statistics.Tables["command"]["Put"]);
+        Assert.Equal(50, result.Statistics.Labels["even"]);
+        Assert.True(Assert.Single(result.Statistics.Coverage).IsMet);
+    }
+
+    [Fact]
+    public async Task CheckAsync_WithNestedChecks_ShouldRestoreTheOuterStatisticsAfterEachBody()
+    {
+        // Arrange
+        var options = new CheckOptions { Seed = 1, RunCount = 2 };
+        var silent = Property.ForAll(Generate.Constant(42), _ => true);
+        var inner = Property.ForAll(Generate.Constant(42), async _ =>
+        {
+            await Task.Yield();
+            Property.Label("inner");
+        });
+        var outer = Property.ForAll(Generate.Constant(42), async _ =>
+        {
+            Property.Label("before");
+            var nested = await inner.CheckAsync(options);
+            Assert.Equal(2, Assert.Single(nested.Statistics.Labels).Value);
+            Assert.Contains("inner", nested.Statistics.Labels.Keys);
+            Assert.Empty(silent.Check(options).Statistics.Labels);
+            Property.Label("after");
+        });
+
+        // Act
+        var result = await outer.CheckAsync(options);
+
+        // Assert
+        result.ThrowIfFailed();
+        Assert.Equal(2, result.Statistics.Labels.Count);
+        Assert.Equal(2, result.Statistics.Labels["before"]);
+        Assert.Equal(2, result.Statistics.Labels["after"]);
+        Assert.Throws<InvalidOperationException>(() => Property.Label("outside"));
+    }
+
+    [Fact]
     public async Task Label_WithCallAfterAnAwait_ShouldCount()
     {
         // Arrange

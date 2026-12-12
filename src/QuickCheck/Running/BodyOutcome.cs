@@ -8,7 +8,9 @@ internal abstract record BodyOutcome
 
     public sealed record Passed : BodyOutcome
     {
-        public required ExampleStatistics Statistics { get; init; }
+        public static Passed Empty { get; } = new();
+
+        public ExampleStatistics? Statistics { get; init; }
     }
 
     public sealed record Discarded : BodyOutcome;
