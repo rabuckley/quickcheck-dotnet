@@ -64,7 +64,7 @@ Generate.Char()                     // any UTF-16 code unit, biased towards prin
 Generate.String(maxLength: 20)      // from Char(); or String(Generate.Between('a', 'z')) for an alphabet
 Generate.Rune()                     // any System.Text.Rune, also Rune(min, max)
 Generate.UnicodeString(maxRunes: 8) // well-formed UTF-16, up to 8 Unicode scalar values
-Generate.MalformedUtf16String()     // exactly one unpaired surrogate
+Generate.MalformedUtf16String()     // at least one unpaired surrogate
 Generate.Constant(42)
 Generate.Elements("red", "green")   // pick one
 Generate.Enum<DayOfWeek>()
@@ -191,9 +191,20 @@ static Generator<Expression> Expressions() => Generate.Frequency(
 | --- | --- | --- |
 | `String()` | 0–64 UTF-16 code units | The bounds on `string.Length` |
 | `UnicodeString()` | 0–64 Unicode scalar values | Well-formed UTF-16 and the bounds on `text.EnumerateRunes().Count()` |
-| `MalformedUtf16String()` | 1–64 UTF-16 code units | Exactly one unpaired high or low surrogate and the bounds on `string.Length` |
+| `MalformedUtf16String()` | 1–64 UTF-16 code units | At least one unpaired high or low surrogate and the bounds on `string.Length` |
 
-`Generate.Rune()` can draw any Unicode scalar, including unassigned code points and noncharacters. Half the draws come from printable ASCII, a tenth from Combining Diacritical Marks (U+0300–U+036F), a fifth from the full Basic Multilingual Plane (BMP) excluding surrogates and a fifth from the supplementary planes. Shrinking aims for `a`. A bounded `Generate.Rune(min, max)` skips U+D800–U+DFFF and shrinks towards `min`. Reports show a rune as a code point such as `U+1F600`.
+`Generate.Rune()` can draw any Unicode scalar, including unassigned code points and noncharacters. It chooses a source on each draw. These weights describe the branches, which overlap because the last one covers the entire scalar range.
+
+| Weight | Source |
+| ---: | --- |
+| 35% | Printable ASCII, favouring lowercase letters |
+| 20% | Selected Greek, Cyrillic, Arabic, Devanagari, Hiragana and Han ranges |
+| 10% | Combining Diacritical Marks (U+0300–U+036F) |
+| 10% | Pictographs and emoticons (U+1F300–U+1F64F) |
+| 10% | Encoding boundaries, whitespace, joiners, directional controls and other edge values |
+| 15% | All Unicode scalars |
+
+Shrinking aims for `a`. A bounded `Generate.Rune(min, max)` skips U+D800–U+DFFF and shrinks towards `min`. Reports show a rune as a code point such as `U+1F600`.
 
 ```csharp
 using System.Text;
@@ -205,7 +216,27 @@ Property.ForAll(pairs, text =>
     text.Length == 4 && text == utf8.GetString(utf8.GetBytes(text))).Assert();
 ```
 
-Use `minRunes` and `maxRunes` for `UnicodeString`. Each supplementary scalar takes two UTF-16 code units. Shrinking removes or replaces whole scalars, so it cannot split a pair. `MalformedUtf16String` inserts one surrogate anywhere in a string of BMP scalars. Those neighbours cannot pair with it. Its `minLength` must be at least one. Set `maxLength: 1` to generate only lone surrogates.
+Use `minRunes` and `maxRunes` for `UnicodeString`. Each supplementary scalar takes two UTF-16 code units. Shrinking removes or replaces whole scalars, so it cannot split a pair.
+
+**Choose your own alphabet.** Pass a rune generator to replace the default distribution. For example, give lowercase ASCII letters nine times the weight of the two accented letters together. Each position draws independently. To mix whole categories of strings, apply `Frequency` to string generators instead.
+
+```csharp
+var letters = Generate.Rune(new Rune('a'), new Rune('z'));
+var accents = Generate.Elements(new Rune('é'), new Rune('ñ'));
+var alphabet = Generate.Frequency((9, letters), (1, accents));
+var names = Generate.UnicodeString(alphabet, minRunes: 1, maxRunes: 12);
+```
+
+**Test malformed input.** `MalformedUtf16String` reserves one code unit for an unpaired surrogate. It draws each surrounding unit from `Char()` two times in three and from the surrogate range one time in three. This exercises repeated and reversed surrogates as well as valid pairs next to errors. If the chosen insertion would form a pair, the generator moves the surrogate to a safe end. Bounds apply to the final `string.Length`, with a minimum of one.
+
+```csharp
+var lone = Generate.MalformedUtf16String(maxLength: 1);
+var oneError = Generate.MalformedUtf16String(Generate.Between('a', 'z'), 4, 4);
+var runs = Generate.MalformedUtf16String(Generate.Between('\uD800', '\uDFFF'), 2, 8);
+var mixedInputs = Generate.Frequency((9, Generate.UnicodeString()), (1, oneError));
+```
+
+Use a surrogate-free alphabet for exactly one error. To force a particular sequence or error position, compose known pieces, for example `names.Select(name => name + "\uD800")` for a trailing high surrogate. Put the simplest failing case first when weighting generators because shrinking favours earlier branches.
 
 A grapheme cluster can contain several scalars. Generate the pieces together to keep the structure you need during shrinking. Here `combining` always has a base letter and one to three combining marks, `cluster` is one text element, and `mixed` pairs a Latin letter with a Greek, Cyrillic, Arabic or Han character.
 

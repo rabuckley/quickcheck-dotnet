@@ -9,8 +9,8 @@ public static partial class Generate
     /// Creates a generator for Unicode scalar values.
     /// </summary>
     /// <returns>
-    /// A generator covering every scalar, biased towards printable ASCII, combining marks and
-    /// supplementary characters. Shrinks towards <c>'a'</c>.
+    /// A generator covering every scalar, including targeted draws of printable ASCII, several scripts,
+    /// combining marks, emoji, format controls and encoding boundaries. Shrinks towards <c>'a'</c>.
     /// </returns>
     public static Generator<Rune> Rune() => RuneGenerator.Any;
 
@@ -82,32 +82,61 @@ public static partial class Generate
     }
 
     /// <summary>
-    /// Creates a generator for malformed UTF-16 strings containing exactly one unpaired surrogate.
+    /// Creates a generator for UTF-16 strings with at least one unpaired surrogate.
     /// </summary>
     /// <param name="minLength">The inclusive minimum number of UTF-16 code units, at least one.</param>
     /// <param name="maxLength">The inclusive maximum number of UTF-16 code units.</param>
     /// <returns>
-    /// A generator that inserts a high or low surrogate at any position in text from the Basic
-    /// Multilingual Plane. Shrinking preserves the unpaired surrogate and aims for a total
-    /// length of <paramref name="minLength"/> code units.
+    /// A generator biased towards surrogate runs, including reversed pairs and valid pairs
+    /// adjacent to malformed text. Shrinking preserves malformedness and the length bounds.
     /// </returns>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="minLength"/> is less than one or exceeds <paramref name="maxLength"/>.
     /// </exception>
-    public static Generator<string> MalformedUtf16String(int minLength = 1, int maxLength = 64)
+    public static Generator<string> MalformedUtf16String(int minLength = 1, int maxLength = 64) =>
+        MalformedUtf16String(Frequency((2, Char()), (1, Between('\uD800', '\uDFFF'))), minLength, maxLength);
+
+    /// <summary>
+    /// Creates a generator that inserts an unpaired surrogate into a string drawn from
+    /// the specified UTF-16 code unit generator.
+    /// </summary>
+    /// <param name="chars">The generator for each surrounding code unit. It may itself draw surrogates.</param>
+    /// <param name="minLength">The inclusive minimum total length in UTF-16 code units, at least one.</param>
+    /// <param name="maxLength">The inclusive maximum total length in UTF-16 code units.</param>
+    /// <returns>
+    /// A generator that keeps at least one surrogate unpaired, even during shrinking.
+    /// Supply a surrogate-free alphabet for exactly one error.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="chars"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="minLength"/> is less than one or exceeds <paramref name="maxLength"/>.
+    /// </exception>
+    public static Generator<string> MalformedUtf16String(Generator<char> chars, int minLength = 1, int maxLength = 64)
     {
+        ArgumentNullException.ThrowIfNull(chars);
         ArgumentOutOfRangeException.ThrowIfLessThan(minLength, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxLength, minLength);
 
-        // A BMP scalar occupies exactly one code unit and can never pair with the inserted surrogate.
-        var context = UnicodeString(RuneGenerator.Bmp, minLength - 1, maxLength - 1);
+        var context = String(chars, minLength - 1, maxLength - 1);
         var surrogate = Between('\uD800', '\uDFFF');
 
         return From(source =>
         {
             var text = source.Draw(context);
             var position = (int)source.NextUniformChoice((ulong)text.Length);
-            return text.Insert(position, source.Draw(surrogate).ToString());
+            var error = source.Draw(surrogate);
+
+            // If the neighbour would complete a pair, use the end where pairing is impossible.
+            if (char.IsHighSurrogate(error) && position < text.Length && char.IsLowSurrogate(text[position]))
+            {
+                position = text.Length;
+            }
+            else if (char.IsLowSurrogate(error) && position > 0 && char.IsHighSurrogate(text[position - 1]))
+            {
+                position = 0;
+            }
+
+            return text.Insert(position, error.ToString());
         });
     }
 }

@@ -23,6 +23,42 @@ public sealed class GenerateUnicodeTests
     }
 
     [Fact]
+    public void Rune_WithDefaultWeights_ShouldExerciseScriptsEmojiAndEncodingEdges()
+    {
+        var scalars = Generate.Rune().Sample(count: 10_000, seed: 42).Select(rune => rune.Value).ToArray();
+
+        Assert.Contains(scalars, static x => x is >= 0x03B1 and <= 0x03C9);
+        Assert.Contains(scalars, static x => x is >= 0x0430 and <= 0x044F);
+        Assert.Contains(scalars, static x => x is >= 0x0621 and <= 0x063A);
+        Assert.Contains(scalars, static x => x is >= 0x0915 and <= 0x0939);
+        Assert.Contains(scalars, static x => x is >= 0x3041 and <= 0x3096);
+        Assert.Contains(scalars, static x => x is >= 0x4E00 and <= 0x9FFF);
+        Assert.Contains(scalars, static x => x is >= 0x1F600 and <= 0x1F64F);
+        foreach (var edge in new[] { 0x7F, 0x80, 0x7FF, 0x800, 0xD7FF, 0xE000, 0x200D, 0x202E, 0xFE0F, 0xFFFD, 0xFFFF, 0x10000 })
+        {
+            Assert.Contains(edge, scalars);
+        }
+    }
+
+    [Fact]
+    public void UnicodeString_WithWeightedAlphabet_ShouldRespectItWhenShrinking()
+    {
+        var letters = Generate.Rune(new Rune('a'), new Rune('z'));
+        var accents = Generate.Elements(new Rune('é'), new Rune('ñ'));
+        var alphabet = Generate.Frequency((9, letters), (1, accents));
+        var generator = Generate.UnicodeString(alphabet, minRunes: 1, maxRunes: 12);
+
+        var samples = generator.Sample(count: 100, seed: 4);
+        Assert.Contains(samples, text => text.Contains('é'));
+        Assert.Contains(samples, text => text.Contains('ñ'));
+        Assert.All(samples, CheckAlphabet);
+        Assert.Equal("a", ShrinkAndReplay(generator, CheckAlphabet));
+
+        static void CheckAlphabet(string text) =>
+            Assert.All(text, static c => Assert.True(c is >= 'a' and <= 'z' or 'é' or 'ñ'));
+    }
+
+    [Fact]
     public void Rune_AcrossSurrogates_ShouldDrawOnlyScalarsAndShrinkToTheLowerBound()
     {
         var min = new Rune(0xD7FF);
@@ -33,6 +69,16 @@ public sealed class GenerateUnicodeTests
         Assert.Equal(min, ShrinkAndReplay(range, rune => Assert.InRange(rune, min, max)));
         Assert.All(Generate.Rune(max, max).Sample(), rune => Assert.Equal(max, rune));
         Assert.Throws<ArgumentOutOfRangeException>("min", () => Generate.Rune(max, min));
+    }
+
+    [Theory]
+    [InlineData(0x80)]
+    [InlineData(0x10000)]
+    public void Rune_WithRestrictedAlphabet_ShouldShrinkToItsFirstScalar(int lowerBound)
+    {
+        var min = new Rune(lowerBound);
+        var generator = Generate.Rune(min, new Rune(0x10FFFF));
+        Assert.Equal(min, ShrinkAndReplay(generator, rune => Assert.True(rune.Value >= lowerBound)));
     }
 
     [Fact]
@@ -71,15 +117,23 @@ public sealed class GenerateUnicodeTests
     }
 
     [Fact]
-    public void MalformedUtf16String_ShouldKeepExactlyOneUnpairedSurrogate()
+    public void MalformedUtf16String_ShouldStayInvalidWithMixedSurrogates()
     {
         var generator = Generate.MalformedUtf16String(minLength: 3, maxLength: 8);
-        var samples = generator.Sample(count: 200, seed: 3);
+        var samples = generator.Sample(count: 2000, seed: 3);
 
         Assert.All(samples, CheckText);
         Assert.Contains(samples, static text => char.IsHighSurrogate(text[0]));
         Assert.Contains(samples, static text => char.IsLowSurrogate(text[^1]));
         Assert.Contains(samples, static text => text[1..^1].Any(char.IsSurrogate));
+        // H and L denote high and low surrogates. Include valid pairs on both sides of errors.
+        var shapes = samples.Select(static text => string.Concat(text.Select(static c =>
+            char.IsHighSurrogate(c) ? 'H' : char.IsLowSurrogate(c) ? 'L' : '.'))).ToArray();
+        foreach (var shape in new[] { "HH", "LL", "LH", "HHL", "HLL" })
+        {
+            Assert.Contains(shapes, text => text.Contains(shape, StringComparison.Ordinal));
+        }
+
         Assert.Equal("\uD800aa", ShrinkAndReplay(generator, CheckText));
         Assert.Equal("\uD800", ShrinkAndReplay(Generate.MalformedUtf16String(), CheckMalformed));
 
@@ -91,8 +145,41 @@ public sealed class GenerateUnicodeTests
 
         static void CheckMalformed(string text)
         {
-            Assert.Single(text, char.IsSurrogate);
             Assert.Throws<EncoderFallbackException>(() => StrictUtf8.GetBytes(text));
+        }
+    }
+
+    [Fact]
+    public void MalformedUtf16String_WithCustomAlphabet_ShouldInsertOneErrorIntoAscii()
+    {
+        var generator = Generate.MalformedUtf16String(Generate.Between('a', 'z'), minLength: 4, maxLength: 4);
+
+        Assert.All(generator.Sample(count: 100), CheckText);
+        Assert.Equal("\uD800aaa", ShrinkAndReplay(generator, CheckText));
+
+        static void CheckText(string text)
+        {
+            Assert.Equal(4, text.Length);
+            Assert.Single(text, char.IsSurrogate);
+            Assert.All(text.Where(static c => !char.IsSurrogate(c)), static c => Assert.InRange(c, 'a', 'z'));
+        }
+    }
+
+    [Fact]
+    public void MalformedUtf16String_WithSurrogateContext_ShouldNeverAccidentallyFormAValidPair()
+    {
+        foreach (var unit in new[] { '\uD800', '\uDC00' })
+        {
+            var generator = Generate.MalformedUtf16String(Generate.Constant(unit), 2, 2);
+            Assert.All(generator.Sample(count: 200), CheckPair);
+            ShrinkAndReplay(generator, CheckPair);
+
+            void CheckPair(string text)
+            {
+                Assert.Equal(2, text.Length);
+                Assert.Contains(unit, text);
+                Assert.False(char.IsSurrogatePair(text, 0));
+            }
         }
     }
 
@@ -111,6 +198,7 @@ public sealed class GenerateUnicodeTests
         Assert.Throws<ArgumentNullException>("runes", () => Generate.UnicodeString(null!));
         Assert.Throws<ArgumentOutOfRangeException>("minRunes", () => Generate.UnicodeString(-1));
         Assert.Throws<ArgumentOutOfRangeException>("maxRunes", () => Generate.UnicodeString(2, 1));
+        Assert.Throws<ArgumentNullException>("chars", () => Generate.MalformedUtf16String(null!));
         Assert.Throws<ArgumentOutOfRangeException>("minLength", () => Generate.MalformedUtf16String(0));
         Assert.Throws<ArgumentOutOfRangeException>("maxLength", () => Generate.MalformedUtf16String(2, 1));
     }
