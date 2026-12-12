@@ -61,11 +61,18 @@ public sealed class ReplayPropertyTests
                 Assert.Equal(0, result.ShrinkAttempts);
             }
 
-            var replay = options with { Replay = Replay.Parse(result.Replay!.Value.ToString()) };
             var asyncResult = await asyncProperty.CheckAsync(options);
             Assert.Equal(result.Statistics.Labels, asyncResult.Statistics.Labels);
             Assert.Equal(run, asyncResult.TestsRun);
-            foreach (var check in new[] { result, asyncResult, property.Check(replay), await asyncProperty.CheckAsync(replay) })
+
+            // Only the replay token should determine which example runs.
+            var replay = options with { Seed = seed + 1, Replay = Replay.Parse(result.Replay!.Value.ToString()) };
+            var replayed = property.Check(replay);
+            var asyncReplayed = await asyncProperty.CheckAsync(replay);
+            Assert.Equal(0, replayed.TestsRun);
+            Assert.Equal(0, asyncReplayed.TestsRun);
+
+            foreach (var check in new[] { result, asyncResult, replayed, asyncReplayed })
             {
                 Assert.True(check.IsFalsified);
                 Assert.Equal(result.Replay, check.Replay);
