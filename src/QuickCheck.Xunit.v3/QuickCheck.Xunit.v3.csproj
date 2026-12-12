@@ -22,6 +22,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="QuickCheck.Benchmarks" />
         <InternalsVisibleTo Include="QuickCheck.Xunit.v3.Tests" />
     </ItemGroup>
 

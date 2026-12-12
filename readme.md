@@ -106,6 +106,7 @@ This library has made a few important choices:
 
 ## Resources
 
+- [Benchmarks](benchmarks/readme.md) for running and comparing QuickCheck performance measurements
 - [Haskell's QuickCheck](https://hackage.haskell.org/package/QuickCheck), the original property-based testing library, and the paper that introduced it: [_QuickCheck: A Lightweight Tool for Random Testing of Haskell Programs_](https://www.cs.tufts.edu/~nr/cs257/archive/john-hughes/quick.pdf)
 - [Hypothesis](https://hypothesis.readthedocs.io/), whose choice-sequence approach to shrinking this library follows
 
