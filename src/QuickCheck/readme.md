@@ -311,7 +311,7 @@ Reports print dates and times in ISO form down to the tick (`2000-01-01T00:00:00
 
 ### Time zone transitions
 
-A clock that moves back can show the same wall time twice. To test both interpretations, pair the local time with each possible offset before converting to UTC.
+A clock that moves back can show the same wall time twice. To test both interpretations, pair the local time with each reported offset and check that the resulting instant maps back to the same local time.
 
 ```csharp
 var min = new DateOnly(2024, 1, 1);
@@ -328,11 +328,14 @@ var overlaps =
 var (chosen, wall) = overlaps.Sample(count: 1, seed: 42).Single();
 var instants = chosen.GetAmbiguousTimeOffsets(wall)
     .Select(offset => new DateTimeOffset(wall, offset).ToUniversalTime())
+    .Where(instant => TimeZoneInfo.ConvertTime(instant, chosen).DateTime == wall)
     .Order().ToArray();
-// instants[0] and instants[1] both map back to wall in chosen.
+// Check instants.Length == 2 before comparing the two interpretations.
 ```
 
 `AmbiguousTime` and `InvalidTime` return `DateTimeKind.Unspecified` values on the requested local dates. They preserve `IsAmbiguousTime` or `IsInvalidTime` during shrinking. A gap or overlap can be shorter than an hour, as on Lord Howe Island. To test the switch itself, `TransitionInstant` draws a UTC `DateTimeOffset` at the change or one tick on either side. Both the change and the drawn instant must fall within the inclusive UTC dates.
+
+For historical overlaps, `IsAmbiguousTime` can return `true` even when one of the offsets from `GetAmbiguousTimeOffsets` fails the round-trip check above. For example, this occurs on Linux with .NET 10 in `America/Scoresbysund` on 29 October 2023. `AmbiguousTime` preserves the runtime's classification, so the filtered array can contain fewer than two instants.
 
 Each factory checks the zone's rules at construction and throws `ArgumentException` if no matching transition exists. In a query like the one above, the inner generator is constructed when the zone is drawn, so supply zones that all have a match. Some historical offset changes have no corresponding gap or overlap according to .NET.
 

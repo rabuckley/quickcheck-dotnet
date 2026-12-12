@@ -19,6 +19,134 @@ public sealed class GenerateTimeZoneTests
             "Test", TimeSpan.FromHours(2), "Test", "Standard", "Daylight", [rule]);
     }
 
+    private sealed record Change(TimeZoneInfo Zone, DateTime Local, TimeSpan Before, TimeSpan After)
+    {
+        public DateTimeOffset Utc => new DateTimeOffset(Local, Before).ToUniversalTime();
+        public bool Ambiguous => Before > After;
+        public DateTime FirstWall => Ambiguous ? Local + (After - Before) : Local;
+        public DateTime LastWall => (Ambiguous ? Local : Local + (After - Before)).AddTicks(-1);
+
+        public Generator<DateTime> WallTimes(DateOnly date) => Ambiguous
+            ? Generate.AmbiguousTime(Zone, date, date)
+            : Generate.InvalidTime(Zone, date, date);
+
+        public void VerifyWall(DateOnly date, DateTime wall)
+        {
+            Assert.Equal(DateTimeKind.Unspecified, wall.Kind);
+            Assert.Equal(date, DateOnly.FromDateTime(wall));
+            Assert.InRange(wall, FirstWall, LastWall);
+            Assert.Equal(Ambiguous, Zone.IsAmbiguousTime(wall));
+            Assert.Equal(!Ambiguous, Zone.IsInvalidTime(wall));
+            if (Ambiguous)
+            {
+                var offsets = Zone.GetAmbiguousTimeOffsets(wall);
+                Assert.Equal([After, Before], offsets.Order());
+                foreach (var offset in offsets)
+                {
+                    Assert.Equal(wall, TimeZoneInfo.ConvertTime(new DateTimeOffset(wall, offset), Zone).DateTime);
+                }
+            }
+        }
+    }
+
+    // Start with known dates, then encode them as rules. This keeps the expected
+    // instants independent of the generator's floating-date and UTC calculations.
+    private static Generator<Change> Changes() => Generate.From(source =>
+    {
+        var year = source.Draw(Generate.Int32(2000, 2030));
+        var standard = TimeSpan.FromMinutes(source.Draw(Generate.Elements(0, 345, -210, 570, -600, 720)));
+        var delta = TimeSpan.FromMinutes(source.Draw(Generate.Elements(15, 30, 45, 60, 120, -15, -30, -45, -60, -120)));
+        var southern = source.Draw(Generate.Boolean());
+        var floating = source.Draw(Generate.Boolean());
+        var minute = source.Draw(Generate.Elements(0, 5, 30, 120, 1435));
+        var early = source.Draw(Generate.Elements(
+            new DateTime(year, 1, 1, 4, 0, 0),
+            new DateTime(year, 2, DateTime.DaysInMonth(year, 2)).AddMinutes(minute),
+            new DateTime(year, 3, 10).AddMinutes(minute)));
+        var late = source.Draw(Generate.Elements(
+            new DateTime(year, 10, 31).AddMinutes(minute),
+            new DateTime(year, 12, 31, 20, 0, 0)));
+
+        TimeZoneInfo.TransitionTime Rule(DateTime date)
+        {
+            var clock = DateTime.MinValue.Add(date.TimeOfDay);
+            var week = date.AddDays(7).Month != date.Month ? 5 : (date.Day - 1) / 7 + 1;
+            return floating
+                ? TimeZoneInfo.TransitionTime.CreateFloatingDateRule(clock, date.Month, week, date.DayOfWeek)
+                : TimeZoneInfo.TransitionTime.CreateFixedDateRule(clock, date.Month, date.Day);
+        }
+
+        var (start, end) = southern ? (late, early) : (early, late);
+        var rule = TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(
+            new DateTime(year - 1, 1, 1), new DateTime(year + 1, 12, 31), delta, Rule(start), Rule(end));
+        var zone = TimeZoneInfo.CreateCustomTimeZone("Generated", standard, "Generated", "Standard", "Daylight", [rule]);
+        return source.Draw(Generate.Boolean())
+            ? new Change(zone, start, standard, standard + delta)
+            : new Change(zone, end, standard + delta, standard);
+    });
+
+    [Fact]
+    public void TransitionInstant_ShouldFindKnownChangesOnTheirUtcDate()
+    {
+        Property.ForAll(Changes(), change =>
+        {
+            var utc = change.Utc;
+            Assert.Equal(change.Before, change.Zone.GetUtcOffset(utc.AddTicks(-1)));
+            Assert.Equal(change.After, change.Zone.GetUtcOffset(utc));
+            var date = DateOnly.FromDateTime(utc.UtcDateTime);
+            var generator = Generate.TransitionInstant(change.Zone, date, date);
+            var samples = generator.Sample(count: 64, seed: 42);
+            Assert.Contains(utc, samples);
+            Assert.All(samples, instant =>
+            {
+                Assert.Equal(TimeSpan.Zero, instant.Offset);
+                Assert.Equal(date, DateOnly.FromDateTime(instant.UtcDateTime));
+                // December 31 and January 1 transitions can share a UTC date.
+                Assert.Contains(new[] { instant.AddTicks(-1), instant, instant.AddTicks(1) }, candidate =>
+                    DateOnly.FromDateTime(candidate.UtcDateTime) == date
+                    && change.Zone.GetUtcOffset(candidate.AddTicks(-1)) != change.Zone.GetUtcOffset(candidate));
+            });
+        }).Assert(new CheckOptions { Seed = 71, RunCount = 500 });
+    }
+
+    [Fact]
+    public void WallTimes_ShouldFindEveryLocalDateTouchedByTheChange()
+    {
+        Property.ForAll(Changes(), change =>
+        {
+            var first = DateOnly.FromDateTime(change.FirstWall);
+            var last = DateOnly.FromDateTime(change.LastWall);
+            for (var date = first; date <= last; date = date.AddDays(1))
+            {
+                var samples = change.WallTimes(date).Sample(count: 16, seed: 42);
+                Assert.All(samples, wall => change.VerifyWall(date, wall));
+            }
+        }).Assert(new CheckOptions { Seed = 71, RunCount = 500 });
+    }
+
+    [Fact]
+    public void WallTimes_ShouldStayValidAsTheRuleAndDateShrink()
+    {
+        var cases =
+            from change in Changes()
+            from date in Generate.Elements(DateOnly.FromDateTime(change.FirstWall), DateOnly.FromDateTime(change.LastWall))
+            from wall in change.WallTimes(date)
+            select (change, date, wall);
+
+        Property.ForAll(Generate.Int32(0, 100000), seed =>
+        {
+            var attempts = new List<(Change change, DateOnly date, DateTime wall)>();
+            var result = Property.ForAll(cases, sample =>
+            {
+                attempts.Add(sample);
+                return false;
+            }).Check(new CheckOptions { Seed = (ulong)seed });
+
+            Assert.NotNull(result.Minimal);
+            Assert.All(attempts, sample => sample.change.VerifyWall(sample.date, sample.wall));
+        }).Assert(new CheckOptions { Seed = 92 });
+    }
+
     [Fact]
     public void TimeZone_ShouldSnapshotTheSuppliedZonesAndShrinkTowardsTheFirst()
     {
@@ -66,6 +194,53 @@ public sealed class GenerateTimeZoneTests
                 .Order().ToArray();
             Assert.Equal(TimeSpan.FromMinutes(zone == first ? 30 : 60), instants[1] - instants[0]);
             Assert.All(instants, instant => Assert.Equal(local, TimeZoneInfo.ConvertTime(instant, zone).DateTime));
+        });
+    }
+
+    [Theory]
+    [InlineData("Pacific/Honolulu", 1945, 9, 30, 1, -570, -630)]
+    [InlineData("America/Scoresbysund", 2023, 10, 29, 0, 0, -60)]
+    public void AmbiguousTime_ShouldFindHistoricalOverlapsEvenWhenReportedOffsetsDisagree(
+        string id, int year, int month, int day, int hour, int beforeMinutes, int afterMinutes)
+    {
+        var date = new DateOnly(year, month, day);
+        var middle = date.ToDateTime(new TimeOnly(hour, 30));
+        TimeSpan[] offsets = [TimeSpan.FromMinutes(beforeMinutes), TimeSpan.FromMinutes(afterMinutes)];
+        // Historical rules vary by platform. On Unix before .NET 11, Honolulu
+        // classifies the middle of the repeated hour but neither endpoint.
+        Assert.SkipUnless(TimeZoneInfo.TryFindSystemTimeZoneById(id, out var zone)
+            && zone.IsAmbiguousTime(middle)
+            && offsets.All(offset => zone.GetUtcOffset(new DateTimeOffset(middle, offset)) == offset), "The installed rules lack this historical overlap.");
+
+        var generator = Generate.AmbiguousTime(zone, date, date);
+        var attempts = new List<DateTime>();
+        var result = Property.ForAll(generator, wall =>
+        {
+            attempts.Add(wall);
+            return false;
+        }).Check(new CheckOptions { Seed = 19 });
+
+        Assert.NotNull(result.Minimal);
+        Assert.All(generator.Sample(count: 100, seed: 42).Concat(attempts), wall =>
+        {
+            Assert.Equal(date, DateOnly.FromDateTime(wall));
+            Assert.Equal(DateTimeKind.Unspecified, wall.Kind);
+            Assert.True(zone.IsAmbiguousTime(wall));
+
+            // Use the actual offsets on either side of the change as an independent
+            // check. GetAmbiguousTimeOffsets can report a different historical pair.
+            foreach (var offset in offsets)
+            {
+                var instant = new DateTimeOffset(wall, offset);
+                Assert.Equal(wall, TimeZoneInfo.ConvertTime(instant, zone).DateTime);
+            }
+
+            var verified = zone.GetAmbiguousTimeOffsets(wall)
+                .Select(offset => new DateTimeOffset(wall, offset))
+                .Where(instant => TimeZoneInfo.ConvertTime(instant, zone).DateTime == wall)
+                .ToArray();
+            Assert.NotEmpty(verified);
+            Assert.All(verified, instant => Assert.Contains(instant.Offset, offsets));
         });
     }
 

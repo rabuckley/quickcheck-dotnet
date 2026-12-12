@@ -55,23 +55,61 @@ internal static class TimeZoneTransitions
 
             // TimeZoneInfo need not classify a historical base-offset change as a gap or
             // overlap. Keep a verified example for draws that cross a rule boundary.
-            var anchor = new DateTime(start);
-            if (!Matches(anchor))
+            foreach (var anchor in WallCandidates(zone, new DateTime(start), new DateTime(end), ambiguous))
             {
-                anchor = new DateTime(end);
-                if (!Matches(anchor))
+                if (Matches(anchor))
                 {
-                    continue;
+                    windows.Add(Generate.DateTime(new DateTime(start), new DateTime(end))
+                        .Select(time => Matches(time) ? time : anchor));
+                    break;
                 }
             }
-
-            windows.Add(Generate.DateTime(new DateTime(start), new DateTime(end))
-                .Select(time => Matches(time) ? time : anchor));
         }
 
         return windows.Count == 0
             ? throw new ArgumentException($"No {(ambiguous ? "ambiguous" : "invalid")} time in the requested local dates.", nameof(zone))
             : Generate.OneOf(windows);
+    }
+
+    private static IEnumerable<DateTime> WallCandidates(TimeZoneInfo zone, DateTime start, DateTime end, bool ambiguous)
+    {
+        yield return start;
+        yield return end;
+
+        // A change in the base offset can make the actual window wider than the
+        // interval classified by the daylight rule. Probe where that interval begins.
+        if (start.Date != end.Date)
+        {
+            yield return end.Date;
+        }
+
+        foreach (var rule in zone.GetAdjustmentRules())
+        {
+            if (rule.DateStart > end || rule.DateEnd < start.Date || rule.DaylightDelta == TimeSpan.Zero)
+            {
+                continue;
+            }
+
+            for (var year = start.Year; year <= end.Year; year++)
+            {
+                var delta = rule.DaylightDelta.Ticks;
+                var atEnd = ambiguous == (delta > 0);
+                var boundary = atEnd
+                    ? LocalTicks(year, rule.DaylightTransitionEnd) - Math.Max(0, delta)
+                    : LocalTicks(year, rule.DaylightTransitionStart) + Math.Min(0, delta);
+                if (boundary > start.Ticks && boundary < end.Ticks)
+                {
+                    yield return new DateTime(boundary);
+                }
+
+                // Some Unix rules encode the final millisecond before the switch.
+                var next = boundary + TimeSpan.TicksPerMillisecond;
+                if (atEnd && next > start.Ticks && next < end.Ticks)
+                {
+                    yield return new DateTime(next);
+                }
+            }
+        }
     }
 
     private static IEnumerable<(long Utc, long Before, long After)> Changes(TimeZoneInfo zone, DateOnly min, DateOnly max)

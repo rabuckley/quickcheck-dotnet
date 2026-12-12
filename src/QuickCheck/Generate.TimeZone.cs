@@ -24,6 +24,11 @@ public static partial class Generate
     /// Generates ambiguous wall times of kind <see cref="DateTimeKind.Unspecified"/> in
     /// <paramref name="zone"/> from local date <paramref name="min"/> through <paramref name="max"/>.
     /// </summary>
+    /// <remarks>
+    /// Values satisfy <see cref="TimeZoneInfo.IsAmbiguousTime(System.DateTime)"/>. For historical
+    /// rules, verify that each offset from <see cref="TimeZoneInfo.GetAmbiguousTimeOffsets(System.DateTime)"/>
+    /// maps back to the same wall time before relying on both interpretations.
+    /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The dates are reversed.</exception>
     /// <exception cref="ArgumentException">No matching overlap exists in the range.</exception>
     public static Generator<System.DateTime> AmbiguousTime(TimeZoneInfo zone, System.DateOnly min, System.DateOnly max) =>
