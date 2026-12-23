@@ -531,4 +531,56 @@ public sealed class ReadmeTests
         Assert.Contains("has a delete", result.ToString());
         Assert.Contains("50", result.Statistics.Tables["length"].Keys);
     }
+
+    private enum Door { Inner, Outer }
+
+    private readonly record struct Doors(bool Inner, bool Outer);
+
+    private sealed record OpenDoor(Door Door, bool Interlock) : IModelCommand<Doors>
+    {
+        public bool Precondition(Doors model) => !Interlock || !(model.Inner || model.Outer);
+        public Doors Update(Doors model) =>
+            Door is Door.Inner ? model with { Inner = true } : model with { Outer = true };
+    }
+
+    private sealed record CloseDoor(Door Door) : IModelCommand<Doors>
+    {
+        public Doors Update(Doors model) =>
+            Door is Door.Inner ? model with { Inner = false } : model with { Outer = false };
+    }
+
+    private static Verdict<Doors> ExploreAirlock(bool interlock) => StateSpace.Explore(
+        new Doors(Inner: false, Outer: false),
+        _ => [new OpenDoor(Door.Inner, interlock), new OpenDoor(Door.Outer, interlock), new CloseDoor(Door.Inner), new CloseDoor(Door.Outer)],
+        model => !(model.Inner && model.Outer));
+
+    [Fact]
+    public void ReadmeSample_WithAnInterlockedAirlock_ShouldBeProved()
+    {
+        // Act
+        var verdict = ExploreAirlock(interlock: true);
+
+        // Assert
+        verdict.ThrowIfNotProved();
+        Assert.Equal(3, verdict.StatesExplored);
+    }
+
+    [Fact]
+    public void ReadmeSample_WithoutTheInterlock_ShouldReportAShortestPathToTheViolation()
+    {
+        // Act
+        var exception = Assert.Throws<PropertyFailedException>(ExploreAirlock(interlock: false).ThrowIfNotProved);
+
+        // Assert
+        Assert.Equal(
+            """
+            Violated after 2 commands (states explored: 4).
+              Initial model: Doors { Inner = false, Outer = false }
+              1. OpenDoor { Door = Inner, Interlock = false }
+                 -> Doors { Inner = true, Outer = false }
+              2. OpenDoor { Door = Outer, Interlock = false }
+                 -> Doors { Inner = true, Outer = true }
+            """.ReplaceLineEndings(),
+            exception.Message);
+    }
 }

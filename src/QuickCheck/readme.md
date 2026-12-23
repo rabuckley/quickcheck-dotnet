@@ -10,6 +10,7 @@ This package is the core library containing generators, properties, shrinking an
   - [Unicode text](#unicode-text)
 - [Properties](#properties)
 - [Stateful testing](#stateful-testing)
+- [Exploring every state](#exploring-every-state)
 - [Reproducing failures](#reproducing-failures)
 - [Statistics](#statistics)
 - [How shrinking works](#how-shrinking-works)
@@ -633,6 +634,63 @@ Property.ForAll(Generate.CommandSequence(() => new Dictionary<int, int>(), Next)
     sequence.Run(new Store());
 }).Assert();
 ```
+
+## Exploring every state
+
+A property that passes has held for the examples it tried. When a model has few enough states to visit them all, `StateSpace.Explore` can go further and prove that an invariant holds in every one. It uses the same `Precondition` and `Update` as stateful testing, but needs no system, so a command only has to implement `IModelCommand<TModel>`.
+
+Take an airlock whose two doors must never be open together:
+
+```csharp
+enum Door { Inner, Outer }
+
+readonly record struct Doors(bool Inner, bool Outer);
+
+sealed record OpenDoor(Door Door, bool Interlock) : IModelCommand<Doors>
+{
+    public bool Precondition(Doors model) => !Interlock || !(model.Inner || model.Outer);
+    public Doors Update(Doors model) =>
+        Door is Door.Inner ? model with { Inner = true } : model with { Outer = true };
+}
+
+sealed record CloseDoor(Door Door) : IModelCommand<Doors>
+{
+    public Doors Update(Doors model) =>
+        Door is Door.Inner ? model with { Inner = false } : model with { Outer = false };
+}
+
+static Verdict<Doors> ExploreAirlock(bool interlock) => StateSpace.Explore(
+    new Doors(Inner: false, Outer: false),
+    _ => [new OpenDoor(Door.Inner, interlock), new OpenDoor(Door.Outer, interlock), new CloseDoor(Door.Inner), new CloseDoor(Door.Outer)],
+    model => !(model.Inner && model.Outer));
+
+[Fact]
+public void Both_doors_are_never_open_together() => ExploreAirlock(interlock: true).ThrowIfNotProved();
+```
+
+Without the interlock the same call fails, and reports a shortest path to the violation:
+
+```
+Violated after 2 commands (states explored: 4).
+  Initial model: Doors { Inner = false, Outer = false }
+  1. OpenDoor { Door = Inner, Interlock = false }
+     -> Doors { Inner = true, Outer = false }
+  2. OpenDoor { Door = Outer, Interlock = false }
+     -> Doors { Inner = true, Outer = true }
+```
+
+`Explore` returns one of three verdicts, which you can match on instead of calling `ThrowIfNotProved()`:
+
+- `Verdict<TModel>.Proved`: the invariant holds in every reachable state.
+- `Verdict<TModel>.Violated`: it does not. `Commands` is the path, `Model` the state it leads to, and `Exception` what the invariant threw, if it threw rather than returning false.
+- `Verdict<TModel>.Bounded`: `maxStates` (100,000 by default) was reached with states left to visit. The invariant held in those explored, but this is not a proof, so `ThrowIfNotProved()` throws.
+
+A proof is only as good as the model:
+
+- **It covers the model, not the system.** To test the real implementation against the same commands, implement `ICommand<TModel, TSystem>` and run them with [`Generate.CommandSequence`](#stateful-testing).
+- **List every command.** The function returns all the commands to try in a state, arguments included, and a missing one is never considered. `StatesExplored` is worth a glance: fewer states than you expect suggests a missing command or a precondition that is too strict.
+- **Return a new model from `Update`.** Stateful testing allows a model to be changed in place; exploration does not, because it compares states to know which it has visited. Use an immutable record. `Explore` rejects a class without value equality, and a change that alters the model's hash code, but it cannot see a change made inside a collection the model holds, which can lead to a false proof.
+- **Compare collections by content.** A record compares a `List<T>` or `ImmutableArray<T>` member by reference, so equal states look new and exploration may run to `maxStates`. Pass a `comparer` that compares the contents.
 
 ## Reproducing failures
 
