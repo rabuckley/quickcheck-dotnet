@@ -43,10 +43,9 @@ public sealed record CheckOptions
     /// <see cref="Property{T}.Example"/> and does not limit shrinking.
     /// </para>
     /// <para>
-    /// When <see cref="CoverageConfidence"/> is set, the check passes at the first look at the
-    /// coverage after the time is up, which can take twice as long. A check stops waiting for the
-    /// time once it has drawn 1,000,000,000 examples, because a <see cref="QuickCheck.Replay"/>
-    /// token has to be able to number them.
+    /// When <see cref="CoverageConfidence"/> is set, the check also carries on until a look has found
+    /// every requirement met. A check stops waiting for the time once it has drawn 1,000,000,000
+    /// examples, because a <see cref="QuickCheck.Replay"/> token has to be able to number them.
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">

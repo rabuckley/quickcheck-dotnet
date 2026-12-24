@@ -144,9 +144,9 @@ public sealed class MinDurationTests
     }
 
     [Theory]
-    [InlineData(true, PropertyOutcome.Passed, 200)]
+    [InlineData(true, PropertyOutcome.Passed, 150)]
     [InlineData(false, PropertyOutcome.InsufficientCoverage, 100)]
-    public void Check_WithMinDurationAndConfidence_ShouldPassAtTheNextLookButFailWithoutWaiting(
+    public void Check_WithMinDurationAndConfidence_ShouldPassWhenTheTimeIsUpButFailWithoutWaiting(
         bool hit, PropertyOutcome expectedOutcome, int expectedTests)
     {
         // Act
@@ -167,6 +167,44 @@ public sealed class MinDurationTests
         // Assert
         Assert.Equal(expectedOutcome, result.Outcome);
         Assert.Equal(expectedTests, result.TestsRun);
+    }
+
+    [Theory]
+    [InlineData(80, 200)]
+    [InlineData(120, 200)]
+    [InlineData(160, 150)]
+    public void Check_WithARequirementStatedLate_ShouldPassOnlyOnceALookHasFoundItMet(
+        int firstStated, int expectedTests)
+    {
+        // Arrange
+        var n = 0;
+
+        // Act
+        var result = Check(
+            (_, clock) =>
+            {
+                n++;
+                Property.Cover(true, 50, "always");
+
+                if (n >= firstStated)
+                {
+                    Property.Cover(true, 20, "late");
+                }
+
+                clock.Advance(1);
+                return true;
+            },
+            new CheckOptions
+            {
+                Seed = 1,
+                MinDuration = TimeSpan.FromSeconds(150),
+                CoverageConfidence = Confidence.Default
+            });
+
+        // Assert
+        Assert.Equal(PropertyOutcome.Passed, result.Outcome);
+        Assert.Equal(expectedTests, result.TestsRun);
+        Assert.All(result.Statistics.Coverage, static requirement => Assert.True(requirement.IsMet));
     }
 
     [Fact]
