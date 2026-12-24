@@ -20,10 +20,8 @@ namespace QuickCheck;
 /// </remarks>
 public static class ValueFormatter
 {
-    private const int MaxCollectionItems = 100;
-
     /// <summary>
-    /// The number of nested tuples, collections, pairs and records a value is expanded through
+    /// The number of levels of nested values, such as tuples, collections and records, that print
     /// before the rest prints as <c>…</c>.
     /// </summary>
     public const int MaxDepth = 64;
@@ -32,48 +30,83 @@ public static class ValueFormatter
     /// Renders <paramref name="value"/> as it appears in failure reports.
     /// </summary>
     /// <remarks>
-    /// The output is for people reading a report, not for parsing: its exact text may change
-    /// between versions. Record and <see cref="Memory{T}"/> expansion rely on reflection, so
+    /// The output is for people reading a report, not for parsing. Its exact text may change
+    /// between versions. Values are formatted with <see cref="CultureInfo.InvariantCulture"/> as the
+    /// current culture. Record and <see cref="Memory{T}"/> expansion rely on reflection, so
     /// under trimming they fall back to the value's own <c>ToString</c>.
     /// </remarks>
-    public static string Format(object? value)
-    {
-        var rendering = new Rendering();
-        rendering.Append(value);
-        return rendering.ToString();
-    }
+    public static string Format(object? value) => Format(value, CheckOptions.Default);
 
     /// <summary>
-    /// One <see cref="Format"/> call: the text so far and the objects currently being expanded,
-    /// so a value that contains itself is recognised and a throw inside a value is confined to it.
+    /// Renders <paramref name="value"/> as it appears in the report of a check with
+    /// <paramref name="options"/>, using its <see cref="CheckOptions.Formatters"/> and
+    /// <see cref="CheckOptions.MaxReportedItems"/>.
     /// </summary>
+    /// <inheritdoc cref="Format(object?)" path="/remarks"/>
+    public static string Format(object? value, CheckOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        // A formatter or a ToString that interpolates a number uses the current culture, so without
+        // this one report could mix 0.5 and 0,5.
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+
+        try
+        {
+            var rendering = new Rendering(options);
+            rendering.Append(value);
+            return rendering.ToString();
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+    }
+
     private sealed class Rendering
     {
         private readonly StringBuilder _builder = new();
         private readonly HashSet<object> _ancestors = new(ReferenceEqualityComparer.Instance);
+        private readonly CheckOptions _options;
         private int _depth;
+
+        public Rendering(CheckOptions options)
+        {
+            _options = options;
+        }
 
         public override string ToString() => _builder.ToString();
 
-        public void Append(object? value)
+        public void Append(object? value) => Append(value, _options.Formatters.Count);
+
+        /// <summary>
+        /// Prints <paramref name="value"/> itself with only the first <paramref name="formatters"/>
+        /// formatters added. All of them still apply to the values inside it.
+        /// </summary>
+        private void Append(object? value, int formatters)
         {
             var start = _builder.Length;
 
             try
             {
-                AppendValue(value);
+                AppendValue(value, formatters);
             }
             catch (Exception exception)
             {
-                // Whatever the value managed to print before throwing is discarded so the
-                // placeholder stands alone rather than completing a half-written expansion.
                 _builder.Length = start;
                 AppendThrew(value?.GetType().Name, exception);
             }
         }
 
-        private void AppendValue(object? value)
+        private void AppendValue(object? value, int formatters)
         {
+            if (value is not null && _options.Formatters.Find(value, ref formatters) is { } format)
+            {
+                AppendExpanded(value, container => AppendFormatted(container, format, formatters));
+                return;
+            }
+
             switch (value)
             {
                 case null:
@@ -119,6 +152,10 @@ public static class ValueFormatter
                     _builder.Append(formattable.ToString(format: null, CultureInfo.InvariantCulture));
                     break;
 
+                case ICommandSequence sequence:
+                    AppendExpanded(sequence, AppendCommands);
+                    break;
+
                 case ITuple tuple:
                     AppendExpanded(tuple, AppendTuple);
                     break;
@@ -146,10 +183,8 @@ public static class ValueFormatter
         }
 
         /// <summary>
-        /// Runs <paramref name="expand"/> with <paramref name="container"/> registered as an
-        /// ancestor of whatever it prints, or prints the cycle or depth placeholder instead.
-        /// The ancestor set tracks reference types only; value types, including recurring
-        /// boxed structs, rely on the depth cap.
+        /// Cycle detection tracks reference types only. Value types, boxed structs included, rely on
+        /// the depth cap.
         /// </summary>
         private void AppendExpanded<TContainer>(TContainer container, Action<TContainer> expand)
             where TContainer : notnull
@@ -182,6 +217,75 @@ public static class ValueFormatter
                 {
                     _ancestors.Remove(container);
                 }
+            }
+        }
+
+        private void AppendFormatted(
+            object value, Func<object, ReportFormatContext, string> format, int formatters)
+        {
+            var context = new ReportFormatContext(
+                part => Capture(() => Append(part)),
+                replacement => Capture(() => AppendInPlaceOf(value, replacement, formatters)));
+
+            var text = format(value, context)
+                ?? throw new InvalidOperationException("The formatter returned null.");
+
+            _builder.Append(text);
+        }
+
+        private string Capture(Action append)
+        {
+            var start = _builder.Length;
+            append();
+            var text = _builder.ToString(start, _builder.Length - start);
+            _builder.Length = start;
+            return text;
+        }
+
+        /// <summary>
+        /// <paramref name="value"/> is already being expanded, so this undoes its depth and ancestor
+        /// entry. Otherwise printing the same object again would give <c>&lt;cycle&gt;</c>.
+        /// </summary>
+        private void AppendInPlaceOf(object value, object? replacement, int formatters)
+        {
+            var wasAncestor = ReferenceEquals(value, replacement) && _ancestors.Remove(value);
+            _depth--;
+
+            try
+            {
+                Append(replacement, formatters);
+            }
+            finally
+            {
+                _depth++;
+
+                if (wasAncestor)
+                {
+                    _ancestors.Add(value);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Ignores <see cref="CheckOptions.MaxReportedItems"/>, because leaving out a command would hide
+        /// a step that led to the failure.
+        /// </summary>
+        private void AppendCommands(ICommandSequence sequence)
+        {
+            if (sequence.Commands.Count == 0)
+            {
+                _builder.Append("[]");
+                return;
+            }
+
+            for (var i = 0; i < sequence.Commands.Count; i++)
+            {
+                if (i > 0)
+                {
+                    _builder.AppendLine();
+                }
+
+                Append(sequence.Commands[i]);
             }
         }
 
@@ -248,9 +352,15 @@ public static class ValueFormatter
 
             foreach (var item in items)
             {
-                if (count == MaxCollectionItems)
+                if (count == _options.MaxReportedItems)
                 {
                     _builder.Append(", …");
+
+                    if (KnownCount(items) is { } total && total > count)
+                    {
+                        _builder.Append(' ').Append(total - count).Append(" more");
+                    }
+
                     break;
                 }
 
@@ -318,6 +428,44 @@ public static class ValueFormatter
         catch (Exception)
         {
             return "<Message threw>";
+        }
+    }
+
+    /// <summary>
+    /// Returns <see langword="null"/> for a sequence that does not store its count. It may be
+    /// infinite, so this must not enumerate it.
+    /// </summary>
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2075:MembersOnUnannotatedType",
+        Justification = "Count is looked up on a live instance's own interfaces, and a trimmed-away "
+            + "lookup yields null, which only leaves the number out of the report.")]
+    private static int? KnownCount(IEnumerable items)
+    {
+        try
+        {
+            if (items is ICollection collection)
+            {
+                return collection.Count;
+            }
+
+            // HashSet<T>, among others, implements only the generic interfaces.
+            foreach (var type in items.GetType().GetInterfaces())
+            {
+                if (type.IsGenericType
+                    && (type.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>)
+                        || type.GetGenericTypeDefinition() == typeof(ICollection<>)))
+                {
+                    return (int?)type.GetProperty(nameof(ICollection.Count))?.GetValue(items);
+                }
+            }
+
+            return null;
+        }
+        catch (Exception)
+        {
+            // A Count that throws must not lose the items already printed.
+            return null;
         }
     }
 

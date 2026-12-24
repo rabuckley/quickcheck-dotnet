@@ -100,12 +100,11 @@ internal sealed class PropertyRunner<T>
                     break;
 
                 case BodyOutcome.Failed failed:
-                    // Built here rather than through FalsifyAsync: an explicit example carries no
-                    // choices, so there is nothing for the shrinker to reduce.
+                    // An explicit example has no choices, so the shrinker has nothing to reduce.
                     return PropertyResult.FalsifiedByExample(
                         seed,
                         explicitExamples,
-                        new Counterexample<T>(value, failed.Exception, isExplicit: true));
+                        new Counterexample<T>(value, failed.Exception, isExplicit: true, options));
 
                 default:
                     throw new UnreachableException();
@@ -292,8 +291,8 @@ internal sealed class PropertyRunner<T>
             testsRun,
             discards,
             explicitExamples,
-            Regenerated(failure, cancellationToken),
-            Regenerated(outcome.Minimal, cancellationToken),
+            Regenerated(failure, options, cancellationToken),
+            Regenerated(outcome.Minimal, options, cancellationToken),
             replay,
             outcome.Attempts,
             outcome.Shrinks,
@@ -301,13 +300,14 @@ internal sealed class PropertyRunner<T>
             statistics);
     }
 
-    // Replay recovers the original input when the generator creates fresh mutable state per draw.
-    private Counterexample<T> Regenerated(ExampleRun<T>.Failed run, CancellationToken cancellationToken)
+    // The body may have changed the value it ran on, so this draws the value again.
+    private Counterexample<T> Regenerated(
+        ExampleRun<T>.Failed run, CheckOptions options, CancellationToken cancellationToken)
     {
         try
         {
             var value = ChoiceSource.FromPrefix(run.Choices).Draw(_generator);
-            return new Counterexample<T>(value, run.Exception, isExplicit: false);
+            return new Counterexample<T>(value, run.Exception, isExplicit: false, options);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -315,9 +315,9 @@ internal sealed class PropertyRunner<T>
         }
         catch (Exception exception)
         {
-            // A generator that depends on state outside its choices can refuse, or discard, a
-            // sequence it accepted before. The property still failed, so that must not be lost.
-            return new Counterexample<T>(run.Value, run.Exception, isExplicit: false)
+            // A generator that depends on state outside its choices can throw or discard on choices
+            // it accepted before. The property still failed, so report that.
+            return new Counterexample<T>(run.Value, run.Exception, isExplicit: false, options)
             {
                 RebuildException = exception
             };

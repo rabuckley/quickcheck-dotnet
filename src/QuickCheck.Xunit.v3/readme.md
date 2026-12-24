@@ -94,7 +94,7 @@ public sealed class AccountTests
 
 ## Settings
 
-`[Property]` accepts the same options as `CheckOptions` in the core library, plus `Generators`:
+`[Property]` accepts the same options as `CheckOptions` in the core library, except that `Formatters` names a type. It also accepts `Generators`:
 
 | Setting             | Default   | Effect                                                                                             |
 | ------------------- | --------- | -------------------------------------------------------------------------------------------------- |
@@ -106,7 +106,9 @@ public sealed class AccountTests
 | `MaxShrinkAttempts` | 10,000    | Candidates the shrinker may try; 0 disables shrinking.                                             |
 | `MaxShrinkWork`     | 5,000,000 | Total choices shrinking may replay.                                                                |
 | `CheckCoverage`     | false     | Fails the test when a `Property.Cover` requirement is known to be missed; see [Reports](#reports). |
+| `MaxReportedItems`  | 100       | Items the report prints of each collection before it leaves out the rest.                          |
 | `Generators`        | none      | A type whose public static `Generator<T>` members supply generators by type.                       |
+| `Formatters`        | none      | A type whose public static `ReportFormatters` member chooses how arguments print; see [Reports](#reports). |
 
 ## Reports
 
@@ -117,6 +119,34 @@ Falsified after 12 tests and 34 shrinks (seed 3468194371).
   Minimal counterexample: s = "\u0000"
   Original counterexample: s = "K\u0000ap9"
   Replay with: [Property(Replay = "3468194371:11")]
+```
+
+To choose how a type prints there, name a type with one public static `ReportFormatters` property, field or parameterless method. The same set works as `CheckOptions.Formatters` in the core library:
+
+```csharp
+public static class TestFormatters
+{
+    public static ReportFormatters All { get; } = ReportFormatters.Empty
+        .Add<Matrix>(m => $"new({m.A:R}, {m.B:R}, {m.C:R}, {m.D:R})");
+}
+
+[Property(Formatters = typeof(TestFormatters))]
+public void Is_invertible(Matrix m) => Assert.NotEqual(0, m.Determinant);
+```
+
+To use the same formatters throughout a project, set them in an attribute of your own. Pass the caller information through so that test runners can find the source:
+
+```csharp
+public sealed class FormattedPropertyAttribute : PropertyAttribute
+{
+    public FormattedPropertyAttribute(
+        [CallerFilePath] string? sourceFilePath = null,
+        [CallerLineNumber] int sourceLineNumber = -1)
+        : base(sourceFilePath, sourceLineNumber)
+    {
+        Formatters = typeof(TestFormatters);
+    }
+}
 ```
 
 A passing property writes `Passed 100 tests (seed …)` and any label distribution to the test output. An unmet `Property.Cover` requirement prints there as `Only 3% label, but required 20% (the true rate is 1% to 8%)` and the test still passes; with `CheckCoverage = true` the property runs past `RunCount` until the requirement is known to be met or missed, and a known miss fails the test with `Insufficient coverage after … tests`. Deciding a small minimum can take a million or more examples, so give such a test a `Timeout`.

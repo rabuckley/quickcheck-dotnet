@@ -6,8 +6,11 @@ namespace QuickCheck;
 /// <typeparam name="T">The type of the falsifying value.</typeparam>
 public sealed class Counterexample<T>
 {
-    internal Counterexample(T value, Exception? exception, bool isExplicit)
+    private readonly CheckOptions _options;
+
+    internal Counterexample(T value, Exception? exception, bool isExplicit, CheckOptions options)
     {
+        _options = options;
         Value = value;
         Exception = exception;
         IsExplicit = isExplicit;
@@ -43,7 +46,8 @@ public sealed class Counterexample<T>
     /// </summary>
     internal Exception? RebuildException { get; init; }
 
-    /// <summary>Returns a string representation of <see cref="Value"/>.</summary>
-    /// <returns>The formatted falsifying value.</returns>
-    public override string ToString() => ValueFormatter.Format(Value);
+    /// <summary>
+    /// Returns <see cref="Value"/> as the report prints it, using the options it was checked with.
+    /// </summary>
+    public override string ToString() => ValueFormatter.Format(Value, _options);
 }

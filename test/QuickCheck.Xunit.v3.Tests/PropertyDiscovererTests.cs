@@ -60,6 +60,7 @@ public sealed class PropertyDiscovererTests
             Seed = 9,
             MaxShrinkAttempts = 3,
             MaxShrinkWork = 4,
+            MaxReportedItems = 5,
             CheckCoverage = true,
             Generators = typeof(Samples)
         };
@@ -73,6 +74,7 @@ public sealed class PropertyDiscovererTests
         Assert.Equal(9UL, testCase.Options.Seed);
         Assert.Equal(3, testCase.Options.MaxShrinkAttempts);
         Assert.Equal(4, testCase.Options.MaxShrinkWork);
+        Assert.Equal(5, testCase.Options.MaxReportedItems);
         Assert.Equal(Confidence.Default, testCase.Options.CoverageConfidence);
         Assert.Null(testCase.Options.Replay);
         Assert.Equal(typeof(Samples), testCase.Generators);
@@ -106,6 +108,98 @@ public sealed class PropertyDiscovererTests
         // Assert
         Assert.StartsWith($"[Property] method Samples.{method}: ", testCase.Error);
         Assert.Contains(expectedMessage, testCase.Error);
+    }
+
+    public static class NoFormatters
+    {
+        internal static ReportFormatters Hidden => ReportFormatters.Empty;
+    }
+
+    public static class TwoFormatters
+    {
+        public static ReportFormatters First { get; } = ReportFormatters.Empty;
+
+        public static ReportFormatters Second() => ReportFormatters.Empty;
+    }
+
+    public static class ThrowingFormatters
+    {
+        public static ReportFormatters All => throw new InvalidOperationException("boom");
+    }
+
+    public static class NullFormatters
+    {
+        public static readonly ReportFormatters All = null!;
+    }
+
+    [Theory]
+    [InlineData(typeof(NoFormatters), "the Formatters type NoFormatters has no public static ReportFormatters property")]
+    [InlineData(typeof(HidingFieldWithAnotherType), "HidingFieldWithAnotherType has no public static ReportFormatters property")]
+    [InlineData(typeof(TwoFormatters), "has more than one public static ReportFormatters member")]
+    [InlineData(typeof(AddingToBase), "has more than one public static ReportFormatters member")]
+    [InlineData(typeof(ThrowingFormatters), "'ThrowingFormatters.All' threw InvalidOperationException: boom")]
+    [InlineData(typeof(NullFormatters), "'NullFormatters.All' returned null")]
+    public async Task Discover_WithInvalidFormattersType_ShouldCreateAnErrorTestCaseNamingTheProblem(
+        Type formatters, string expectedMessage)
+    {
+        // Arrange
+        var attribute = new PropertyAttribute { Formatters = formatters };
+
+        // Act
+        var testCase = Assert.IsType<PropertyTestCase>(await TestHost.Discover(typeof(Samples), nameof(Samples.Fine), attribute));
+
+        // Assert
+        Assert.StartsWith($"[Property] method Samples.{nameof(Samples.Fine)}: ", testCase.Error);
+        Assert.Contains(expectedMessage, testCase.Error);
+    }
+
+    public class BaseFormatters
+    {
+        public static readonly ReportFormatters Field = ReportFormatters.Empty.Add<int>(static _ => "base");
+    }
+
+    public sealed class HidingField : BaseFormatters
+    {
+        public static new readonly ReportFormatters Field = ReportFormatters.Empty.Add<int>(static _ => "derived");
+    }
+
+    public sealed class HidingFieldWithProperty : BaseFormatters
+    {
+        public static new ReportFormatters Field => ReportFormatters.Empty.Add<int>(static _ => "derived");
+    }
+
+    public sealed class HidingFieldWithAnotherType : BaseFormatters
+    {
+        public static new string Field => "derived";
+    }
+
+    public sealed class AddingToBase : BaseFormatters
+    {
+        public static ReportFormatters Other => ReportFormatters.Empty;
+    }
+
+    public class BaseMethodFormatters
+    {
+        public static ReportFormatters Method() => ReportFormatters.Empty.Add<int>(static _ => "base");
+    }
+
+    public sealed class HidingMethod : BaseMethodFormatters
+    {
+        public static new ReportFormatters Method() => ReportFormatters.Empty.Add<int>(static _ => "derived");
+    }
+
+    [Theory]
+    [InlineData(typeof(HidingField))]
+    [InlineData(typeof(HidingFieldWithProperty))]
+    [InlineData(typeof(HidingMethod))]
+    public void Resolve_WithAMemberThatHidesAnInheritedOne_ShouldReadTheDerivedMember(Type source)
+    {
+        // Act
+        var result = Property.ForAll(Generate.Constant(1), static _ => false)
+            .Check(new CheckOptions { Formatters = FormattersResolver.Resolve(source) });
+
+        // Assert
+        Assert.Contains("counterexample: derived", result.ToString());
     }
 
     [Theory]
@@ -150,6 +244,19 @@ public sealed class PropertyDiscovererTests
 
         // Assert
         Assert.Contains("MinDuration", testCase.Error);
+    }
+
+    [Fact]
+    public async Task Discover_WithNegativeMaxReportedItems_ShouldReportItAtDiscovery()
+    {
+        // Arrange
+        var attribute = new PropertyAttribute { MaxReportedItems = -1 };
+
+        // Act
+        var testCase = Assert.IsType<PropertyTestCase>(await TestHost.Discover(typeof(Samples), nameof(Samples.Fine), attribute));
+
+        // Assert
+        Assert.Contains("MaxReportedItems", testCase.Error);
     }
 
     [Fact]
@@ -250,6 +357,11 @@ public sealed class PropertyDiscovererTests
 
 public sealed class PropertyTestCaseSerializationTests
 {
+    public static class Formatters
+    {
+        public static ReportFormatters All => ReportFormatters.Empty;
+    }
+
     private sealed class Samples
     {
         public void Fine(int x) => _ = x;
@@ -259,7 +371,7 @@ public sealed class PropertyTestCaseSerializationTests
     public async Task Serialization_WithEverySettingSet_ShouldRoundTripTheTestCase()
     {
         // Arrange
-        var attribute = new PropertyAttribute { RunCount = 7, Seed = 9, Replay = "9:3", MaxShrinkAttempts = 3, MaxShrinkWork = 4, Generators = typeof(Samples) };
+        var attribute = new PropertyAttribute { RunCount = 7, Seed = 9, Replay = "9:3", MaxShrinkAttempts = 3, MaxShrinkWork = 4, Generators = typeof(Samples), Formatters = typeof(Formatters) };
         var original = Assert.IsType<PropertyTestCase>(await Harness.TestHost.Discover(typeof(Samples), nameof(Samples.Fine), attribute));
 
         // Act
@@ -271,6 +383,7 @@ public sealed class PropertyTestCaseSerializationTests
         Assert.Equal(original.TestCaseDisplayName, deserialized.TestCaseDisplayName);
         Assert.Equal(original.Options, deserialized.Options);
         Assert.Equal(typeof(Samples), deserialized.Generators);
+        Assert.Equal(typeof(Formatters), deserialized.Formatters);
         Assert.Equal(nameof(Samples.Fine), deserialized.TestMethod.MethodName);
         Assert.Null(deserialized.Error);
     }
@@ -288,6 +401,7 @@ public sealed class PropertyTestCaseSerializationTests
             MaxDiscardRatio = 3,
             MaxShrinkAttempts = 5,
             MaxShrinkWork = 6,
+            MaxReportedItems = 8,
             CoverageConfidence = new Confidence { Certainty = 1_000_000, Tolerance = 0.8 }
         };
         Assert.NotEqual(CheckOptions.Default, options);

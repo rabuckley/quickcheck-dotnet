@@ -31,12 +31,13 @@ internal sealed class SerializedCheckOptions : IXunitSerializable
         info.AddValue("mdr", Options.MaxDiscardRatio);
         info.AddValue("msa", Options.MaxShrinkAttempts);
         info.AddValue("msw", Options.MaxShrinkWork);
+        info.AddValue("mri", Options.MaxReportedItems);
         info.AddValue("cc", Options.CoverageConfidence?.Certainty);
         info.AddValue("ct", Options.CoverageConfidence?.Tolerance);
     }
 
-    // An absent key reads back as null, which a bare GetValue<int> would unbox with an exception, so
-    // each value type is read as nullable and falls back to its default.
+    // GetValue<int> throws for an absent key, so this reads each value type as nullable and falls back
+    // to its default.
     public void Deserialize(IXunitSerializationInfo info)
     {
         ArgumentNullException.ThrowIfNull(info);
@@ -50,6 +51,7 @@ internal sealed class SerializedCheckOptions : IXunitSerializable
             MaxDiscardRatio = info.GetValue<int?>("mdr") ?? CheckOptions.Default.MaxDiscardRatio,
             MaxShrinkAttempts = info.GetValue<int?>("msa") ?? CheckOptions.Default.MaxShrinkAttempts,
             MaxShrinkWork = info.GetValue<int?>("msw") ?? CheckOptions.Default.MaxShrinkWork,
+            MaxReportedItems = info.GetValue<int?>("mri") ?? CheckOptions.Default.MaxReportedItems,
             CoverageConfidence = info.GetValue<long?>("cc") is { } certainty
                 ? new Confidence { Certainty = certainty, Tolerance = info.GetValue<double?>("ct") ?? Confidence.Default.Tolerance }
                 : null

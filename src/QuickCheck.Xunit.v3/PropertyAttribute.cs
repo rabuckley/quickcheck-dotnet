@@ -90,6 +90,13 @@ public class PropertyAttribute(
     public int MaxShrinkWork { get; set; } = -1;
 
     /// <summary>
+    /// The number of items the report prints of each collection; see
+    /// <see cref="CheckOptions.MaxReportedItems"/>. Zero (the default) uses the
+    /// library default.
+    /// </summary>
+    public int MaxReportedItems { get; set; }
+
+    /// <summary>
     /// Sets <see cref="CheckOptions.CoverageConfidence"/> to <see cref="Confidence.Default"/>: an
     /// unmet <see cref="Property.Cover"/> requirement fails the test instead of printing a warning,
     /// and the property may run many more than <see cref="RunCount"/> examples to decide. A true
@@ -102,11 +109,17 @@ public class PropertyAttribute(
     /// <summary>
     /// A type whose public static <c>Generator&lt;T&gt;</c> properties, fields, or
     /// parameterless methods supply the generator for any parameter (or
-    /// nested member) of type <c>T</c>. Also searched, private members
-    /// included, by <see cref="GeneratorAttribute"/> names, so a registry can
-    /// compose its entries from private helpers.
+    /// nested member) of type <c>T</c>. A <see cref="GeneratorAttribute"/> can
+    /// also name its members, private ones included.
     /// </summary>
     public Type? Generators { get; set; }
+
+    /// <summary>
+    /// A type with one public static <see cref="ReportFormatters"/> property,
+    /// field, or parameterless method, which chooses how arguments print in the
+    /// report; see <see cref="CheckOptions.Formatters"/>.
+    /// </summary>
+    public Type? Formatters { get; set; }
 
     /// <summary>
     /// The <see cref="CheckOptions"/> these settings describe.
@@ -165,6 +178,16 @@ public class PropertyAttribute(
         if (MaxShrinkWork >= 0)
         {
             options = options with { MaxShrinkWork = MaxShrinkWork };
+        }
+
+        if (MaxReportedItems < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(MaxReportedItems), MaxReportedItems, "MaxReportedItems must be positive, or zero for the default.");
+        }
+
+        if (MaxReportedItems != 0)
+        {
+            options = options with { MaxReportedItems = MaxReportedItems };
         }
 
         if (CheckCoverage)

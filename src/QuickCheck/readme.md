@@ -387,6 +387,8 @@ foreach (var example in slices.Sample(count: 5, seed: 1))
 }
 ```
 
+To print them as a check with your own `CheckOptions` would, pass the options too: `ValueFormatter.Format(example, options)`.
+
 ## Properties
 
 `Property.ForAll` pairs one to three generators with a body. The body can indicate failure either by returning false or throwing an exception.
@@ -429,7 +431,7 @@ This is how you keep a found bug checked. A replay token names an example by its
 
 A report formats its counterexample for reading, not for pasting. Integers, `bool`, `char`, strings, tuples and collections print as C# you can copy into `Example` as it stands. A record, `DateTime` or `decimal` does not, and neither do the floating-point edges: `NaN` and the infinities print as `NaN`, `Infinity` and `-Infinity`, and `-0.0` prints as `-0`, which reads back as positive zero. Write the literal yourself for those.
 
-Exceptions caught while formatting a counterexample print as `<Name threw ExceptionType: message>` in the value's slot. A record member whose getter throws prints `<threw ExceptionType: message>` in that member's slot. During expansion, a reference type encountered again within its own expansion prints `<cycle>`, and nesting deeper than `ValueFormatter.MaxDepth` levels prints `…`.
+Exceptions caught while formatting a counterexample print as `<Name threw ExceptionType: message>` in the value's slot. A record member whose getter throws prints `<threw ExceptionType: message>` in that member's slot. During expansion, a reference type encountered again within its own expansion prints `<cycle>`, and nesting deeper than `ValueFormatter.MaxDepth` levels prints `…`. A collection longer than `CheckOptions.MaxReportedItems` ends in `… 50 more`, or in `…` alone when it is a sequence that does not store its count.
 
 An explicit example:
 
@@ -440,6 +442,32 @@ An explicit example:
 - is never checked against the generator, so it may be a value the generator's range excludes.
 
 `CheckOptions.Replay` and pinned values are mutually exclusive: a replay checks only the example its token names, so `Check` throws `ArgumentException` rather than leave the pins unchecked.
+
+### Formatting your own types
+
+A type whose `ToString` rounds or summarises hides the exact value that failed. Give the report a formatter for it, which can print a literal you can paste into `Example`:
+
+```csharp
+var formatters = ReportFormatters.Empty
+    .Add<Matrix>(m => $"new({m.A:R}, {m.B:R}, {m.C:R}, {m.D:R})");
+
+Property
+    .ForAll(matrices, m => m.Determinant != 0)
+    .Assert(new CheckOptions { Formatters = formatters });
+```
+
+A formatter applies to derived types too, and wherever a matching value appears inside a tuple, collection, record or command sequence. It takes precedence over the built-in formats, and the last matching formatter added wins, even over one for a more derived type, so add a base type before the types derived from it. `null` always prints as `null`.
+
+Formatters run under the invariant culture, so numbers and dates print the same on every machine.
+
+A formatter can take a second argument, a `ReportFormatContext`. `Format` prints a part of the value as the report would, with every formatter. `FormatDefault` prints the value without this formatter, so you can add to the usual output, or pass a changed copy to sort, shorten or redact it:
+
+```csharp
+var formatters = ReportFormatters.Empty
+    .Add<Box>((box, context) => $"Box({context.Format(box.Content)})")
+    .Add<Order>((order, context) => $"{context.FormatDefault(order)} (total {order.Total})")
+    .Add<User>((user, context) => context.FormatDefault(user with { Password = "***" }));
+```
 
 ### Options
 
@@ -455,6 +483,8 @@ Configure via `CheckOptions`. Only set what you need:
 | `MaxShrinkAttempts`  | 10,000    | Candidates the shrinker may try; 0 disables shrinking.                                                                    |
 | `MaxShrinkWork`      | 5,000,000 | Total choices shrinking may replay, which bounds the work one very large counterexample can cost.                         |
 | `CoverageConfidence` | none      | Checks `Cover` requirements to a stated certainty and fails on a known miss; see [Checking coverage](#checking-coverage). |
+| `Formatters`         | none      | Chooses how values of a type print in the report; see [Formatting your own types](#formatting-your-own-types).            |
+| `MaxReportedItems`   | 100       | Items the report prints of each collection before it leaves out the rest.                                                 |
 
 ### Running for a fixed time
 

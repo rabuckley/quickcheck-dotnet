@@ -147,4 +147,36 @@ public sealed record CheckOptions
             field = value;
         }
     } = 5_000_000;
+
+    /// <summary>
+    /// Gets the formatters that choose how values print in the report. They change only its text,
+    /// not which examples are checked or how a failure shrinks. The default is
+    /// <see cref="ReportFormatters.Empty"/>.
+    /// </summary>
+    public ReportFormatters Formatters
+    {
+        get;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            field = value;
+        }
+    } = ReportFormatters.Empty;
+
+    /// <summary>
+    /// Gets the maximum number of items the report prints from each collection in a counterexample.
+    /// A command sequence always prints in full. The default is 100.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The value is less than or equal to zero.
+    /// </exception>
+    public int MaxReportedItems
+    {
+        get;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            field = value;
+        }
+    } = 100;
 }

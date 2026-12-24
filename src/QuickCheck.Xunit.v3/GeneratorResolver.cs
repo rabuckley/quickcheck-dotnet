@@ -6,34 +6,14 @@ using System.Text;
 
 namespace QuickCheck.Xunit;
 
-/// <summary>
-/// Finds or derives a generator for each parameter of a property method.
-/// </summary>
-/// <remarks>
-/// A parameter's generator comes from the first of: its
-/// <see cref="GeneratorAttribute"/>; a public static <c>Generator&lt;T&gt;</c>
-/// member of the <see cref="PropertyAttribute.Generators"/> type; the type's
-/// <see cref="IArbitrary{TSelf}"/>; a built-in generator; or, for a type with
-/// one public constructor, a generator derived from its parameters by the same
-/// rules. Nullable annotations add <see langword="null"/> examples on top of
-/// whatever the type resolves to, unless the generator was named explicitly.
-/// Recursion through a type is unrolled to <see cref="MaxRecursionDepth"/>
-/// levels, ending at <see langword="null"/> or an empty collection. A name may
-/// resolve to a non-public member; matching by type considers only public ones,
-/// so a registry can compose its entries from private helpers.
-/// </remarks>
 internal sealed class GeneratorResolver
 {
     internal const int MaxRecursionDepth = 4;
 
-    // A member asked for by name may be private: naming a helper on your own test
-    // class is normal. A member found by type may not, or a registry could not keep
-    // private helpers without making every parameter of that type ambiguous.
-    private const BindingFlags MembersByName =
-        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.FlattenHierarchy;
+    private const BindingFlags MembersByName = BindingFlags.Public | BindingFlags.NonPublic;
 
-    private const BindingFlags MembersByType =
-        BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy;
+    // Public only, so that a registry's private helpers do not make their type ambiguous.
+    private const BindingFlags MembersByType = BindingFlags.Public;
 
     private static readonly HashSet<Type> ListTypes =
     [
@@ -87,12 +67,6 @@ internal sealed class GeneratorResolver
         }
     }
 
-    /// <summary>
-    /// The generator for one parameter, whether it is a parameter of the
-    /// property method or of a constructor a generator is being derived from.
-    /// A named generator is taken as given: it short-circuits both the
-    /// nullability annotations and the recursion guard.
-    /// </summary>
     private object ForParameterCore(ParameterInfo parameter, ParameterNullability? declaringType = null) =>
         parameter.GetCustomAttribute<GeneratorAttribute>() is { } named
             ? Named(named, parameter.ParameterType)
@@ -105,8 +79,8 @@ internal sealed class GeneratorResolver
             : _registry is { } registry && registry != _testClass ? [_testClass, registry] : [_testClass];
 
         var matches = sources
-            .SelectMany(s => s.GetMember(attribute.MemberName, MembersByName).Select(member => (Source: s, Member: member)))
-            .Where(static match => IsGeneratorMember(match.Member))
+            .SelectMany(static s => StaticMember.Readable(s, MembersByName))
+            .Where(member => member.Name == attribute.MemberName && IsGeneratorType(StaticMember.ValueType(member)))
             .ToList();
 
         var sourceNames = string.Join(" or ", sources.Select(TypeName));
@@ -115,7 +89,7 @@ internal sealed class GeneratorResolver
         {
             [] => throw new PropertyDefinitionException(
                 $"no static generator member named '{attribute.MemberName}' was found on {sourceNames}."),
-            [var match] => CheckedMemberGenerator(match.Member, type),
+            [var member] => CheckedMemberGenerator(member, type),
             _ => throw new PropertyDefinitionException(
                 $"the generator name '{attribute.MemberName}' is ambiguous: it matches members on {sourceNames}.")
         };
@@ -124,15 +98,15 @@ internal sealed class GeneratorResolver
     private object CheckedMemberGenerator(MemberInfo member, Type type)
     {
         var expected = GeneratorReflection.GeneratorTypeFor(type);
-        var actual = GeneratorMemberType(member);
+        var actual = StaticMember.ValueType(member);
 
         if (!expected.IsAssignableFrom(actual))
         {
             throw new PropertyDefinitionException(
-                $"'{MemberName(member)}' is a {TypeName(actual)}, not a {TypeName(expected)}.");
+                $"'{StaticMember.Name(member)}' is a {TypeName(actual)}, not a {TypeName(expected)}.");
         }
 
-        return MemberGenerator(member);
+        return StaticMember.Read(member);
     }
 
     private object ResolveTyped(Type type, ParameterNullability? nullability)
@@ -228,14 +202,14 @@ internal sealed class GeneratorResolver
         }
 
         var expected = GeneratorReflection.GeneratorTypeFor(type);
-        var matches = _registry.GetMembers(MembersByType)
-            .Where(member => IsGeneratorMember(member) && expected.IsAssignableFrom(GeneratorMemberType(member)))
+        var matches = StaticMember.Readable(_registry, MembersByType)
+            .Where(member => expected.IsAssignableFrom(StaticMember.ValueType(member)))
             .ToList();
 
         return matches switch
         {
             [] => null,
-            [var member] => MemberGenerator(member),
+            [var member] => StaticMember.Read(member),
             _ => throw new PropertyDefinitionException(
                 $"{TypeName(_registry)} has more than one {TypeName(expected)} member "
                 + $"({string.Join(", ", matches.Select(static m => m.Name))}); name one with [Generator].")
@@ -397,9 +371,9 @@ internal sealed class GeneratorResolver
         }
     }
 
-    // Node<T> can refer to Node<T[]> and never repeat a closed type. Count the
-    // generic definition too, except when peeling off a finite layer of an input
-    // such as Box<Box<int>> to reach the Box<int> already inside it.
+    // Node<T> can contain Node<T[]>, which never repeats a closed type, so this counts the generic
+    // definition too. It leaves out an ancestor that has the type among its arguments, as
+    // Box<Box<int>> has Box<int>, because that nesting is finite.
     private int Depth(Type type) => _ancestors.Count(ancestor =>
         ancestor == type
         || (type.IsGenericType && ancestor.IsGenericType
@@ -410,26 +384,6 @@ internal sealed class GeneratorResolver
         outer == target
         || (outer.IsArray && ContainsType(outer.GetElementType()!, target))
         || outer.GetGenericArguments().Any(argument => ContainsType(argument, target));
-
-    private static bool IsGeneratorMember(MemberInfo member)
-    {
-        // A static auto-property's backing field, or a primary constructor's capture
-        // field, has the same Generator<T> type as the member the author wrote:
-        // counting both would make every such registry entry ambiguous.
-        if (member.IsDefined(typeof(CompilerGeneratedAttribute)))
-        {
-            return false;
-        }
-
-        return member switch
-        {
-            PropertyInfo property => property.GetIndexParameters().Length == 0 && IsGeneratorType(property.PropertyType),
-            FieldInfo field => IsGeneratorType(field.FieldType),
-            MethodInfo method => method.GetParameters().Length == 0 && !method.IsGenericMethodDefinition
-                                 && !method.IsSpecialName && IsGeneratorType(method.ReturnType),
-            _ => false
-        };
-    }
 
     private static bool IsGeneratorType(Type type)
     {
@@ -443,52 +397,6 @@ internal sealed class GeneratorResolver
 
         return false;
     }
-
-    private static Type GeneratorMemberType(MemberInfo member) => member switch
-    {
-        PropertyInfo property => property.PropertyType,
-        FieldInfo field => field.FieldType,
-        MethodInfo method => method.ReturnType,
-        _ => throw new System.Diagnostics.UnreachableException()
-    };
-
-    private static object MemberGenerator(MemberInfo member)
-    {
-        object? generator;
-
-        try
-        {
-            generator = member switch
-            {
-                PropertyInfo property => property.GetValue(null),
-                FieldInfo field => field.GetValue(null),
-                MethodInfo method => method.Invoke(null, null),
-                _ => throw new System.Diagnostics.UnreachableException()
-            };
-        }
-        catch (Exception exception) when (exception is TargetInvocationException or TypeInitializationException)
-        {
-            var cause = Unwrap(exception);
-
-            throw new PropertyDefinitionException(
-                $"'{MemberName(member)}' threw {cause.GetType().Name}: {cause.Message}", cause);
-        }
-
-        return generator ?? throw new PropertyDefinitionException($"'{MemberName(member)}' returned null.");
-    }
-
-    /// <summary>
-    /// What a member actually threw. Reflection reports it wrapped in a
-    /// <see cref="TargetInvocationException"/>, and a static initializer's failure in a
-    /// <see cref="TypeInitializationException"/>, neither of which says anything the member's own
-    /// name does not.
-    /// </summary>
-    private static Exception Unwrap(Exception exception) =>
-        exception is TargetInvocationException or TypeInitializationException && exception.InnerException is { } inner
-            ? Unwrap(inner)
-            : exception;
-
-    private static string MemberName(MemberInfo member) => $"{TypeName(member.DeclaringType!)}.{member.Name}";
 
     internal static string TypeName(Type type)
     {
