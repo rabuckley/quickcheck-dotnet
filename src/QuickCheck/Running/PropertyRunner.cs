@@ -274,8 +274,8 @@ internal sealed class PropertyRunner<T>
             testsRun,
             discards,
             explicitExamples,
-            Regenerated(failure),
-            Regenerated(outcome.Minimal),
+            Regenerated(failure, cancellationToken),
+            Regenerated(outcome.Minimal, cancellationToken),
             replay,
             outcome.Attempts,
             outcome.Shrinks,
@@ -284,6 +284,25 @@ internal sealed class PropertyRunner<T>
     }
 
     // Replay recovers the original input when the generator creates fresh mutable state per draw.
-    private Counterexample<T> Regenerated(ExampleRun<T>.Failed run) =>
-        new(ChoiceSource.FromPrefix(run.Choices).Draw(_generator), run.Exception, isExplicit: false);
+    private Counterexample<T> Regenerated(ExampleRun<T>.Failed run, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var value = ChoiceSource.FromPrefix(run.Choices).Draw(_generator);
+            return new Counterexample<T>(value, run.Exception, isExplicit: false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            // A generator that depends on state outside its choices can refuse, or discard, a
+            // sequence it accepted before. The property still failed, so that must not be lost.
+            return new Counterexample<T>(run.Value, run.Exception, isExplicit: false)
+            {
+                RebuildException = exception
+            };
+        }
+    }
 }

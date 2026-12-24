@@ -19,6 +19,9 @@ internal abstract record ExampleRun<T>
 
     public sealed record Failed : ExampleRun<T>
     {
+        /// <summary>The object the body ran on, which the body may have modified.</summary>
+        public required T Value { get; init; }
+
         public required IReadOnlyList<ChoiceSpan> Spans { get; init; }
 
         public required Exception? Exception { get; init; }

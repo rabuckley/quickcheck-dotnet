@@ -363,6 +363,94 @@ public sealed class PropertyTests
         Assert.Throws<OperationCanceledException>(Act);
     }
 
+    // Both generators accept the shared list until the body empties it, so the draw that rebuilds the
+    // counterexample for the report is the first to fail.
+    public static TheoryData<string> UnrebuildableGenerators => ["throws", "discards"];
+
+    private static Generator<List<int>> Unrebuildable(string kind, List<int> shared) => kind switch
+    {
+        "throws" => Generate.From(_ => shared.Count > 0 ? shared : throw new InvalidOperationException("list is empty")),
+        "discards" => Generate.Constant(shared).Where(static items => items.Count > 0),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
+
+    [Theory]
+    [MemberData(nameof(UnrebuildableGenerators))]
+    public void Check_WhenTheCounterexampleCannotBeRebuilt_ShouldStillReportTheFailure(string kind)
+    {
+        // Arrange
+        var shared = new List<int> { 42 };
+        var failure = new FormatException("the real failure");
+
+        var property = Property.ForAll(Unrebuildable(kind, shared), void (items) =>
+        {
+            items.Clear();
+            throw failure;
+        });
+
+        // Act
+        var result = property.Check(new CheckOptions { Seed = 8 });
+
+        // Assert
+        Assert.Equal(PropertyOutcome.Falsified, result.Outcome);
+        Assert.Equal(new Replay(8, 0), result.Replay);
+        Assert.Same(failure, result.Original!.Exception);
+        Assert.Same(failure, result.Minimal!.Exception);
+        Assert.Same(shared, result.Minimal.Value);
+    }
+
+    [Fact]
+    public void Assert_WhenTheCounterexampleCannotBeRebuilt_ShouldReportTheFailureAndWarnAboutTheValue()
+    {
+        // Arrange
+        var property = Property.ForAll(Unrebuildable("throws", [42]), static void (items) =>
+        {
+            items.Clear();
+            throw new FormatException("the real failure");
+        });
+
+        // Act
+        var exception = Assert.Throws<PropertyFailedException>(() => property.Assert(new CheckOptions { Seed = 8 }));
+
+        // Assert
+        Assert.IsType<FormatException>(exception.InnerException);
+        Assert.Contains("threw System.FormatException: the real failure", exception.Message);
+        Assert.Contains("could not be rebuilt", exception.Message);
+        Assert.Contains("System.InvalidOperationException: list is empty", exception.Message);
+        Assert.Contains("Replay = Replay.Parse(\"8:0\")", exception.Message);
+    }
+
+    [Fact]
+    public void Check_WhenCancelledWhileRebuildingTheCounterexample_ShouldPropagateTheCancellation()
+    {
+        // Arrange
+        using var cancellation = new CancellationTokenSource();
+        var checkedOnce = false;
+
+        var property = Property.ForAll(
+            Generate.From(_ =>
+            {
+                if (checkedOnce)
+                {
+                    cancellation.Cancel();
+                    cancellation.Token.ThrowIfCancellationRequested();
+                }
+
+                return 0;
+            }),
+            _ =>
+            {
+                checkedOnce = true;
+                return false;
+            });
+
+        // Act
+        void Act() => property.Check(cancellationToken: cancellation.Token);
+
+        // Assert
+        Assert.Throws<OperationCanceledException>(Act);
+    }
+
     private sealed class MultiLineValue
     {
         public override string ToString() => "first line" + Environment.NewLine + "second line";

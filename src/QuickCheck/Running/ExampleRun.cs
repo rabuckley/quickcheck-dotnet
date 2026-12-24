@@ -51,6 +51,7 @@ internal static class ExampleRun
             BodyOutcome.Failed failed => new ExampleRun<T>.Failed
             {
                 Choices = source.Recorded,
+                Value = value,
                 Spans = source.Spans,
                 Exception = failed.Exception,
                 Step = failed.Step

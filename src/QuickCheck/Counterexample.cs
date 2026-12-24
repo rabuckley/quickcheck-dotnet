@@ -19,7 +19,8 @@ public sealed class Counterexample<T>
     /// original input, the generator must create fresh copies of anything the body modifies. For
     /// fixed contents, use <see cref="Generate.Fresh{T}"/>. Shared objects such as those returned
     /// by <see cref="Generate.Constant{T}"/> and values pinned with <see cref="Property{T}.Example"/>
-    /// retain the body's changes.
+    /// retain the body's changes. If the generator throws or discards during the rebuild, this is
+    /// the object the body ran on, including any changes the body made.
     /// </remarks>
     public T Value { get; }
 
@@ -35,6 +36,12 @@ public sealed class Counterexample<T>
     /// given, so it was not shrunk and no <see cref="PropertyResult{T}.Replay"/> token reproduces it.
     /// </summary>
     public bool IsExplicit { get; }
+
+    /// <summary>
+    /// The exception that stopped the generator rebuilding <see cref="Value"/>, or
+    /// <see langword="null"/> if the value was rebuilt or is explicit.
+    /// </summary>
+    internal Exception? RebuildException { get; init; }
 
     /// <summary>Returns a string representation of <see cref="Value"/>.</summary>
     /// <returns>The formatted falsifying value.</returns>

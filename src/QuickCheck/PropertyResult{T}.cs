@@ -199,6 +199,7 @@ public sealed class PropertyResult<T>
                 report.Append("  Minimal counterexample: ");
                 AppendIndented(report, Minimal!);
                 AppendException(report, Minimal!.Exception);
+                AppendRebuildFailure(report, Minimal!.RebuildException);
 
                 if (Shrinks > 0)
                 {
@@ -206,6 +207,7 @@ public sealed class PropertyResult<T>
                     report.Append("  Original counterexample: ");
                     AppendIndented(report, Original!);
                     AppendException(report, Original!.Exception);
+                    AppendRebuildFailure(report, Original!.RebuildException);
                 }
 
                 if (ShrinkLimit is not ShrinkLimit.None)
@@ -336,6 +338,21 @@ public sealed class PropertyResult<T>
         // lines (an assertion's expected/actual) is indented the same way below.
         static void AppendIndented(StringBuilder builder, Counterexample<T> counterexample) =>
             builder.Append(counterexample.ToString().Replace("\n", "\n    ", StringComparison.Ordinal));
+
+        static void AppendRebuildFailure(StringBuilder builder, Exception? exception)
+        {
+            if (exception is null)
+            {
+                return;
+            }
+
+            builder.AppendLine();
+
+            builder.Append("    This value could not be rebuilt, so it is shown as the property left it. ")
+                .Append("When rebuilding it, the generator");
+
+            AppendException(builder, exception);
+        }
 
         static void AppendException(StringBuilder builder, Exception? exception)
         {
