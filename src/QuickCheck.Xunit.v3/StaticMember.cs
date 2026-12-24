@@ -24,7 +24,7 @@ internal static class StaticMember
         // A method with another signature overloads an inherited method instead of hiding it.
         && (other is not MethodInfo || readable is not MethodInfo || IsReadable(other));
 
-    public static bool IsReadable(MemberInfo member)
+    private static bool IsReadable(MemberInfo member)
     {
         // A static auto-property's backing field has the same type as the property, so counting both
         // would make every such entry ambiguous.

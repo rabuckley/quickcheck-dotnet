@@ -168,6 +168,36 @@ public sealed class GeneratorResolverTests
             Generate.Between(100, 109).Select(static x => x % 3 == 0 ? null : (int?)x);
     }
 
+    public class BaseRegistry
+    {
+        public static Generator<int> Small = Generate.Constant(1);
+    }
+
+    public sealed class HidingFieldRegistry : BaseRegistry
+    {
+        public static new Generator<int> Small = Generate.Constant(2);
+    }
+
+    public class BaseHelperRegistry
+    {
+        public static Generator<int> Helper() => Generate.Constant(1);
+    }
+
+    public sealed class HidingMethodRegistry : BaseHelperRegistry
+    {
+        public static new Generator<int> Helper() => Generate.Constant(2);
+    }
+
+    public sealed class RetypingRegistry : BaseRegistry
+    {
+        public static new Generator<string> Small = Generate.Constant("derived");
+    }
+
+    public sealed class OverloadingRegistry : BaseHelperRegistry
+    {
+        public static Generator<int> Helper(int value) => Generate.Constant(value);
+    }
+
     public static class NamedRegistry
     {
         public static Generator<string> Text => Generate.Constant("registry");
@@ -626,5 +656,39 @@ public sealed class GeneratorResolverTests
         // Assert
         Assert.Equal("test class", fromClass);
         Assert.Contains("the generator name 'Text' is ambiguous", ambiguous.Message);
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithARegistryMemberThatHidesAnInheritedOne_ShouldUseTheDerivedMember()
+    {
+        // Act
+        var byTypeFromField = Arguments(nameof(Samples.Counted), typeof(HidingFieldRegistry)).Sample(count: 1)[0].Values[0];
+        var byTypeFromMethod = Arguments(nameof(Samples.Counted), typeof(HidingMethodRegistry)).Sample(count: 1)[0].Values[0];
+        var byName = Arguments(nameof(Samples.Named_private), typeof(HidingMethodRegistry)).Sample(count: 1)[0].Values[0];
+
+        // Assert
+        Assert.Equal(2, byTypeFromField);
+        Assert.Equal(2, byTypeFromMethod);
+        Assert.Equal(2, byName);
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithARegistryMemberThatHidesOneOfAnotherType_ShouldNotUseTheHiddenMember()
+    {
+        // Act
+        var values = Arguments(nameof(Samples.Counted), typeof(RetypingRegistry)).Sample(count: 50).Select(static x => x.Values[0]);
+
+        // Assert
+        Assert.Contains(values, static value => !Equals(value, 1));
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithARegistryMethodThatOverloadsAnInheritedOne_ShouldUseTheInheritedMethod()
+    {
+        // Act
+        var values = Arguments(nameof(Samples.Counted), typeof(OverloadingRegistry)).Sample(count: 50).Select(static x => x.Values[0]);
+
+        // Assert
+        Assert.All(values, static value => Assert.Equal(1, value));
     }
 }

@@ -29,11 +29,9 @@ internal sealed class GeneratorResolver
     // A member asked for by name may be private: naming a helper on your own test
     // class is normal. A member found by type may not, or a registry could not keep
     // private helpers without making every parameter of that type ambiguous.
-    private const BindingFlags MembersByName =
-        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.FlattenHierarchy;
+    private const BindingFlags MembersByName = BindingFlags.Public | BindingFlags.NonPublic;
 
-    private const BindingFlags MembersByType =
-        BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy;
+    private const BindingFlags MembersByType = BindingFlags.Public;
 
     private static readonly HashSet<Type> ListTypes =
     [
@@ -105,8 +103,8 @@ internal sealed class GeneratorResolver
             : _registry is { } registry && registry != _testClass ? [_testClass, registry] : [_testClass];
 
         var matches = sources
-            .SelectMany(s => s.GetMember(attribute.MemberName, MembersByName).Select(member => (Source: s, Member: member)))
-            .Where(static match => IsGeneratorMember(match.Member))
+            .SelectMany(static s => StaticMember.Readable(s, MembersByName))
+            .Where(member => member.Name == attribute.MemberName && IsGeneratorType(StaticMember.ValueType(member)))
             .ToList();
 
         var sourceNames = string.Join(" or ", sources.Select(TypeName));
@@ -115,7 +113,7 @@ internal sealed class GeneratorResolver
         {
             [] => throw new PropertyDefinitionException(
                 $"no static generator member named '{attribute.MemberName}' was found on {sourceNames}."),
-            [var match] => CheckedMemberGenerator(match.Member, type),
+            [var member] => CheckedMemberGenerator(member, type),
             _ => throw new PropertyDefinitionException(
                 $"the generator name '{attribute.MemberName}' is ambiguous: it matches members on {sourceNames}.")
         };
@@ -228,8 +226,8 @@ internal sealed class GeneratorResolver
         }
 
         var expected = GeneratorReflection.GeneratorTypeFor(type);
-        var matches = _registry.GetMembers(MembersByType)
-            .Where(member => IsGeneratorMember(member) && expected.IsAssignableFrom(StaticMember.ValueType(member)))
+        var matches = StaticMember.Readable(_registry, MembersByType)
+            .Where(member => expected.IsAssignableFrom(StaticMember.ValueType(member)))
             .ToList();
 
         return matches switch
@@ -410,9 +408,6 @@ internal sealed class GeneratorResolver
         outer == target
         || (outer.IsArray && ContainsType(outer.GetElementType()!, target))
         || outer.GetGenericArguments().Any(argument => ContainsType(argument, target));
-
-    private static bool IsGeneratorMember(MemberInfo member) =>
-        StaticMember.IsReadable(member) && IsGeneratorType(StaticMember.ValueType(member));
 
     private static bool IsGeneratorType(Type type)
     {
