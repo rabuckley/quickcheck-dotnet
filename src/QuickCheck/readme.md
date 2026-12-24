@@ -447,13 +447,24 @@ Configure via `CheckOptions`. Only set what you need:
 
 | Option               | Default   | Effect                                                                                                                    |
 | -------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `RunCount`           | 100       | Examples to try before passing; the fewest examples that must pass when `CoverageConfidence` is set.                      |
+| `RunCount`           | 100       | Examples to try before passing; the fewest that must pass when `MinDuration` or `CoverageConfidence` is set.              |
+| `MinDuration`        | 0         | Keeps generating examples for at least this long; see [Running for a fixed time](#running-for-a-fixed-time).              |
 | `Seed`               | random    | Fixes the example sequence; the report prints the seed used.                                                              |
 | `Replay`             | none      | Runs only one specific example from an earlier report; see [Reproducing failures](#reproducing-failures).                 |
 | `MaxDiscardRatio`    | 10        | Discards allowed per passed example before the check is `Exhausted`, or sooner once that outcome is all but certain.      |
 | `MaxShrinkAttempts`  | 10,000    | Candidates the shrinker may try; 0 disables shrinking.                                                                    |
 | `MaxShrinkWork`      | 5,000,000 | Total choices shrinking may replay, which bounds the work one very large counterexample can cost.                         |
 | `CoverageConfidence` | none      | Checks `Cover` requirements to a stated certainty and fails on a known miss; see [Checking coverage](#checking-coverage). |
+
+### Running for a fixed time
+
+A nightly run can afford more than 100 examples, but the right `RunCount` depends on the property and the machine. Set `MinDuration` to say how long to keep going instead:
+
+```csharp
+Property.ForAll(generator, body).Assert(new CheckOptions { MinDuration = TimeSpan.FromSeconds(20) });
+```
+
+The check passes once `RunCount` examples have passed and the time is up. The seed still fixes the sequence, so a faster machine checks more of the same examples, and a failure replays from its token as usual. Pinned examples and shrinking are not counted in the time, and an example that is running when the time is up runs to completion. The report gives the number of examples that passed.
 
 ### Cancellation
 

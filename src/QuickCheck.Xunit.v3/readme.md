@@ -99,6 +99,7 @@ public sealed class AccountTests
 | Setting             | Default   | Effect                                                                                             |
 | ------------------- | --------- | -------------------------------------------------------------------------------------------------- |
 | `RunCount`          | 100       | Examples to try before passing.                                                                    |
+| `MinDuration`       | 0         | Keeps generating examples for at least this many milliseconds. A `Timeout` must be longer. |
 | `Seed`              | random    | Fixes the example sequence.                                                                        |
 | `Replay`            | none      | A token from a failure report, for example `"3468194371:11"`; runs only that example. Not allowed with `[Example]`; see [Explicit examples](#explicit-examples). |
 | `MaxDiscardRatio`   | 10        | Discards allowed per passed example before the test fails as exhausted.                            |

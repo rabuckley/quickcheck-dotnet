@@ -11,13 +11,20 @@ namespace QuickCheck.Running;
 /// </summary>
 internal sealed class PropertyRunner<T>
 {
+    // Run numbers are ints, and a fast body under a long MinDuration would overflow them in under
+    // ten minutes. Stopping at the first pass after this many leaves room for the discards before it.
+    private const int MaxTimedExamples = 1_000_000_000;
+
     private readonly Generator<T> _generator;
     private readonly Func<T, ValueTask<bool>> _body;
+    private readonly TimeProvider _timeProvider;
 
-    public PropertyRunner(Generator<T> generator, Func<T, ValueTask<bool>> body)
+    public PropertyRunner(
+        Generator<T> generator, Func<T, ValueTask<bool>> body, TimeProvider? timeProvider = null)
     {
         _generator = generator;
         _body = body;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>
@@ -105,8 +112,13 @@ internal sealed class PropertyRunner<T>
             }
         }
 
-        // With a coverage confidence the loop has no fixed length: it ends when the coverage is
-        // decided, and is bounded by cancellation rather than by the counters.
+        // Started after the explicit examples, which come on top of MinDuration as they do of
+        // RunCount.
+        var started = _timeProvider.GetTimestamp();
+
+        // With a minimum duration or a coverage confidence the loop has no fixed length: it ends when
+        // the time is up and the coverage is decided, and an undecided coverage is bounded by
+        // cancellation rather than by the counters.
         for (var run = 0;; run++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -124,7 +136,7 @@ internal sealed class PropertyRunner<T>
 
                     if (confidence is null)
                     {
-                        if (passed == options.RunCount)
+                        if (HasRunLongEnough())
                         {
                             return PropertyResult.Passed<T>(seed, passed, discards, explicitExamples, Snapshot());
                         }
@@ -145,8 +157,8 @@ internal sealed class PropertyRunner<T>
 
                     // A rate known to lie within the tolerance is met, so a requirement the check
                     // has settled never fails it; a shortfall ends the check before RunCount, but a
-                    // check whose requirements are all met still waits for it.
-                    if (passed >= options.RunCount
+                    // check whose requirements are all met still waits for it and for MinDuration.
+                    if (HasRunLongEnough()
                         && Array.TrueForAll(verdicts, static verdict => verdict == CoverageVerdict.Met))
                     {
                         return PropertyResult.Passed<T>(
@@ -199,6 +211,11 @@ internal sealed class PropertyRunner<T>
                     throw new UnreachableException();
             }
         }
+
+        // The clock comes last, so that the examples before RunCount do not pay for reading it.
+        bool HasRunLongEnough() => passed >= options.RunCount
+            && (passed + discards >= MaxTimedExamples
+                || _timeProvider.GetElapsedTime(started) >= options.MinDuration);
 
         // Between looks a requirement is held to the standard of the look that would come next.
         PropertyStatistics Snapshot() => confidence is null

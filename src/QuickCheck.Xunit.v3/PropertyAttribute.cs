@@ -40,6 +40,14 @@ public class PropertyAttribute(
     public int RunCount { get; set; }
 
     /// <summary>
+    /// The shortest time to keep generating examples for, in milliseconds; see
+    /// <see cref="CheckOptions.MinDuration"/>. Zero (the default) stops at
+    /// <see cref="RunCount"/>. A <see cref="FactAttribute.Timeout"/> on the same
+    /// test must be longer.
+    /// </summary>
+    public int MinDuration { get; set; }
+
+    /// <summary>
     /// The seed for example generation; see <see cref="CheckOptions.Seed"/>.
     /// When not set, a fresh seed is chosen for each run and reported in the
     /// test output.
@@ -117,6 +125,16 @@ public class PropertyAttribute(
         if (RunCount != 0)
         {
             options = options with { RunCount = RunCount };
+        }
+
+        if (MinDuration < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(MinDuration), MinDuration, "MinDuration must be positive, or zero to stop at RunCount.");
+        }
+
+        if (MinDuration != 0)
+        {
+            options = options with { MinDuration = TimeSpan.FromMilliseconds(MinDuration) };
         }
 
         if (HasSeed)
