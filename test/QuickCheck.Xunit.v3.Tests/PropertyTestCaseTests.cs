@@ -15,8 +15,19 @@ public sealed class PropertyTestCaseTests
             static Brittle (n) => n > 4 ? throw new InvalidOperationException($"cannot build {n}") : new Brittle(n));
     }
 
+    public sealed record Reading(double Value);
+
+    public static class Formatters
+    {
+        public static ReportFormatters All { get; } = ReportFormatters.Empty
+            .Add<object>(static value => $"object {value}")
+            .Add<int>(static value => $"#{value}");
+    }
+
     private sealed class Samples
     {
+        public bool Always_false(int a, List<int> b, Reading? c) => false;
+
         public static int Invocations;
 
         public void Sum_is_small(int a, int b) => Assert.True((long)a + b < 100);
@@ -92,6 +103,34 @@ public sealed class PropertyTestCaseTests
         Assert.Contains("Minimal counterexample: a = 0, b = 100", report);
         Assert.Contains("Replay with: [Property(Replay = \"11:", report);
         Assert.Empty(messages.OfType<ITestPassed>());
+    }
+
+    [Fact]
+    public async Task PropertyTestCase_WithFormatters_ShouldPrintEachArgumentWithThemUnderItsName()
+    {
+        // Arrange
+        var attribute = new PropertyAttribute { Seed = 11, Formatters = typeof(Formatters) };
+
+        // Act
+        var messages = await TestHost.Run(typeof(Samples), nameof(Samples.Always_false), attribute);
+
+        // Assert
+        var failed = Assert.Single(messages.OfType<ITestFailed>());
+        Assert.Contains("Minimal counterexample: a = #0, b = object System.Collections.Generic.List`1[System.Int32], c = null", failed.Messages[0]);
+    }
+
+    [Fact]
+    public void PropertyTestCase_WithFormattersInItsOptions_ShouldRejectThemRatherThanLoseThemInSerialization()
+    {
+        // Arrange
+        var testMethod = TestHost.TestMethod(typeof(Samples), nameof(Samples.Passes));
+        var options = new CheckOptions { Formatters = Formatters.All };
+
+        // Act
+        PropertyTestCase Act() => new(testMethod, "name", "id", @explicit: false, options: options);
+
+        // Assert
+        Assert.Throws<ArgumentException>("options", Act);
     }
 
     [Fact]

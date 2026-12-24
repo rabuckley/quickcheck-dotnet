@@ -147,4 +147,19 @@ public sealed record CheckOptions
             field = value;
         }
     } = 5_000_000;
+
+    /// <summary>
+    /// Gets the formatters that choose how values print in the report. They change only its text,
+    /// not which examples are checked or how a failure shrinks. The default is
+    /// <see cref="ReportFormatters.Empty"/>.
+    /// </summary>
+    public ReportFormatters Formatters
+    {
+        get;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            field = value;
+        }
+    } = ReportFormatters.Empty;
 }

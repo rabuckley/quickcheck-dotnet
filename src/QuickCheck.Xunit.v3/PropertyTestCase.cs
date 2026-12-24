@@ -24,14 +24,16 @@ public sealed class PropertyTestCase : XunitTestCase, ISelfExecutingXunitTestCas
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="PropertyTestCase"/> class.
-    /// The leading parameters are those of <see cref="XunitTestCase"/>;
-    /// <paramref name="options"/> is the check configuration for the property,
-    /// <paramref name="generators"/> its
-    /// <see cref="PropertyAttribute.Generators"/> type, if any, and
-    /// <paramref name="error"/> the reason the method cannot be run as a
-    /// property, if it cannot.
+    /// Initializes a test case that checks a property with <paramref name="options"/>, or that
+    /// reports <paramref name="error"/> if it is not <see langword="null"/>.
+    /// <paramref name="generators"/> and <paramref name="formatters"/> are the
+    /// <see cref="PropertyAttribute.Generators"/> and <see cref="PropertyAttribute.Formatters"/>
+    /// types. The other parameters are those of <see cref="XunitTestCase"/>.
     /// </summary>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="options"/> sets <see cref="CheckOptions.Formatters"/>. Pass
+    /// <paramref name="formatters"/> instead.
+    /// </exception>
     public PropertyTestCase(
         IXunitTestMethod testMethod,
         string testCaseDisplayName,
@@ -48,7 +50,8 @@ public sealed class PropertyTestCase : XunitTestCase, ISelfExecutingXunitTestCas
         int? timeout = null,
         CheckOptions? options = null,
         Type? generators = null,
-        string? error = null)
+        string? error = null,
+        Type? formatters = null)
         : base(
             testMethod,
             testCaseDisplayName,
@@ -65,15 +68,23 @@ public sealed class PropertyTestCase : XunitTestCase, ISelfExecutingXunitTestCas
             sourceLineNumber,
             timeout)
     {
+        if (options is not null && options.Formatters != ReportFormatters.Empty)
+        {
+            throw new ArgumentException(
+                $"Formatters cannot be serialized with the test case. Name the type that supplies them with {nameof(formatters)}.",
+                nameof(options));
+        }
+
         _options = options ?? CheckOptions.Default;
+        Formatters = formatters;
         Generators = generators;
         Error = error;
     }
 
     /// <summary>
-    /// The check configuration for the property, as declared by its
-    /// <see cref="PropertyAttribute"/>. The runner supplies the cancellation
-    /// token.
+    /// The options the <see cref="PropertyAttribute"/> declares, except for
+    /// <see cref="CheckOptions.Formatters"/>, which the runner reads from the
+    /// <see cref="Formatters"/> type.
     /// </summary>
     public CheckOptions Options =>
         _options ?? throw new InvalidOperationException("The test case has not been initialized or deserialized.");
@@ -82,6 +93,11 @@ public sealed class PropertyTestCase : XunitTestCase, ISelfExecutingXunitTestCas
     /// The <see cref="PropertyAttribute.Generators"/> type, if any.
     /// </summary>
     public Type? Generators { get; private set; }
+
+    /// <summary>
+    /// The <see cref="PropertyAttribute.Formatters"/> type, if any.
+    /// </summary>
+    public Type? Formatters { get; private set; }
 
     /// <summary>
     /// Why the method cannot be run as a property, or <see langword="null"/>
@@ -127,6 +143,7 @@ public sealed class PropertyTestCase : XunitTestCase, ISelfExecutingXunitTestCas
 
         info.AddValue("qc.options", new SerializedCheckOptions(Options));
         info.AddValue("qc.generators", Generators);
+        info.AddValue("qc.formatters", Formatters);
         info.AddValue("qc.error", Error);
     }
 
@@ -138,6 +155,7 @@ public sealed class PropertyTestCase : XunitTestCase, ISelfExecutingXunitTestCas
 
         _options = info.GetValue<SerializedCheckOptions>("qc.options")?.Options ?? CheckOptions.Default;
         Generators = info.GetValue<Type>("qc.generators");
+        Formatters = info.GetValue<Type>("qc.formatters");
         Error = info.GetValue<string>("qc.error");
     }
 }

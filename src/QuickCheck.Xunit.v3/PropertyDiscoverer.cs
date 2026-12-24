@@ -26,6 +26,7 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
         string? error = null;
         CheckOptions options = CheckOptions.Default;
         Type? generators = null;
+        Type? formatters = null;
 
         try
         {
@@ -37,6 +38,7 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
             }
 
             generators = attribute.Generators;
+            formatters = attribute.Formatters;
             options = attribute.ToCheckOptions();
 
             if (options.Replay is not null && testMethod.Method.IsDefined(typeof(ExampleAttribute), inherit: true))
@@ -46,11 +48,9 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
                     + "names, so the [Example] pins on this method would never be checked. Keep one or the other.");
             }
 
-            // Validation only: neither the resolved generators nor the explicit
-            // examples can be carried on the test case, which has to survive
-            // serialization into the execution process, so the runner reads the
-            // method again.
-            _ = PropertyMethod.Create(testMethod.Method, generators);
+            // This only validates. The runner reads the method again, because the test case must
+            // serialize and the generators, examples and formatters cannot.
+            _ = PropertyMethod.Create(testMethod.Method, generators, formatters);
         }
         catch (PropertyDefinitionException exception)
         {
@@ -83,7 +83,8 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
             timeout: details.Timeout,
             options: options,
             generators: generators,
-            error: error);
+            error: error,
+            formatters: formatters);
 
         return new([testCase]);
     }

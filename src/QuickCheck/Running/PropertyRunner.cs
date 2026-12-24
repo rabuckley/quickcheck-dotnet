@@ -105,7 +105,7 @@ internal sealed class PropertyRunner<T>
                     return PropertyResult.FalsifiedByExample(
                         seed,
                         explicitExamples,
-                        new Counterexample<T>(value, failed.Exception, isExplicit: true));
+                        new Counterexample<T>(value, failed.Exception, isExplicit: true, options));
 
                 default:
                     throw new UnreachableException();
@@ -292,8 +292,8 @@ internal sealed class PropertyRunner<T>
             testsRun,
             discards,
             explicitExamples,
-            Regenerated(failure, cancellationToken),
-            Regenerated(outcome.Minimal, cancellationToken),
+            Regenerated(failure, options, cancellationToken),
+            Regenerated(outcome.Minimal, options, cancellationToken),
             replay,
             outcome.Attempts,
             outcome.Shrinks,
@@ -302,12 +302,13 @@ internal sealed class PropertyRunner<T>
     }
 
     // Replay recovers the original input when the generator creates fresh mutable state per draw.
-    private Counterexample<T> Regenerated(ExampleRun<T>.Failed run, CancellationToken cancellationToken)
+    private Counterexample<T> Regenerated(
+        ExampleRun<T>.Failed run, CheckOptions options, CancellationToken cancellationToken)
     {
         try
         {
             var value = ChoiceSource.FromPrefix(run.Choices).Draw(_generator);
-            return new Counterexample<T>(value, run.Exception, isExplicit: false);
+            return new Counterexample<T>(value, run.Exception, isExplicit: false, options);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -317,7 +318,7 @@ internal sealed class PropertyRunner<T>
         {
             // A generator that depends on state outside its choices can refuse, or discard, a
             // sequence it accepted before. The property still failed, so that must not be lost.
-            return new Counterexample<T>(run.Value, run.Exception, isExplicit: false)
+            return new Counterexample<T>(run.Value, run.Exception, isExplicit: false, options)
             {
                 RebuildException = exception
             };

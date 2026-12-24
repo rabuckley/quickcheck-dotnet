@@ -109,6 +109,13 @@ public class PropertyAttribute(
     public Type? Generators { get; set; }
 
     /// <summary>
+    /// A type with one public static <see cref="ReportFormatters"/> property,
+    /// field, or parameterless method, which chooses how arguments print in the
+    /// report; see <see cref="CheckOptions.Formatters"/>.
+    /// </summary>
+    public Type? Formatters { get; set; }
+
+    /// <summary>
     /// The <see cref="CheckOptions"/> these settings describe.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
