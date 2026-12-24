@@ -1,10 +1,8 @@
 namespace QuickCheck.Xunit;
 
 /// <summary>
-/// What a <see cref="PropertyAttribute"/> declares, in a form that can be serialized: a test case
-/// may run in a different process from the one that discovered it. <see cref="PropertyMethod"/>
-/// combines it with the method to give a property that can be checked.
+/// xUnit can serialize a test case to run it in another process, so this must hold only what can be
+/// serialized. The <see cref="ReportOptions.Formatters"/> in <paramref name="Options"/> are always
+/// empty, and <paramref name="Formatters"/> is the type that supplies them.
 /// </summary>
-/// <param name="Options">The declared options.</param>
-/// <param name="Generators">The <see cref="PropertyAttribute.Generators"/> type, if any.</param>
-internal sealed record PropertyDefinition(CheckOptions Options, Type? Generators = null);
+internal sealed record PropertyDefinition(CheckOptions Options, Type? Generators = null, Type? Formatters = null);

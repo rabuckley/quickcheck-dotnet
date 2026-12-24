@@ -23,7 +23,7 @@ public static class ValueFormatter
     private const int MaxCollectionItems = 100;
 
     /// <summary>
-    /// The number of nested tuples, collections, pairs and records a value is expanded through
+    /// The number of levels of nested values, such as tuples, collections and records, that print
     /// before the rest prints as <c>…</c>.
     /// </summary>
     public const int MaxDepth = 64;
@@ -35,16 +35,25 @@ public static class ValueFormatter
     /// The output is for people reading a report, not for parsing: its exact text may change
     /// between versions. Formatting runs with <see cref="CultureInfo.InvariantCulture"/> as the
     /// current culture. Record and <see cref="Memory{T}"/> expansion rely on reflection, so under
-    /// trimming they fall back to the value's own <c>ToString</c>.
+    /// trimming they can omit members or fall back to the value's own <c>ToString</c>.
     /// </remarks>
-    public static string Format(object? value)
+    public static string Format(object? value) => Format(value, ReportOptions.Default);
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as it appears in the report of a check whose
+    /// <see cref="CheckOptions.Report"/> is <paramref name="options"/>.
+    /// </summary>
+    /// <inheritdoc cref="Format(object?)" path="/remarks"/>
+    public static string Format(object? value, ReportOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
+
         var culture = CultureInfo.CurrentCulture;
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
         try
         {
-            var rendering = new Rendering();
+            var rendering = new Rendering(options);
             rendering.Append(value);
             return rendering.ToString();
         }
@@ -54,25 +63,29 @@ public static class ValueFormatter
         }
     }
 
-    /// <summary>
-    /// One <see cref="Format"/> call: the text so far and the objects currently being expanded,
-    /// so a value that contains itself is recognised and a throw inside a value is confined to it.
-    /// </summary>
     private sealed class Rendering
     {
         private readonly StringBuilder _builder = new();
         private readonly HashSet<object> _ancestors = new(ReferenceEqualityComparer.Instance);
+        private readonly ReportOptions _options;
         private int _depth;
+
+        public Rendering(ReportOptions options)
+        {
+            _options = options;
+        }
 
         public override string ToString() => _builder.ToString();
 
-        public void Append(object? value)
+        public void Append(object? value) => Append(value, _options.Formatters);
+
+        private void Append(object? value, ReportFormatters formatters)
         {
             var start = _builder.Length;
 
             try
             {
-                AppendValue(value);
+                AppendValue(value, formatters);
             }
             catch (Exception exception)
             {
@@ -83,8 +96,14 @@ public static class ValueFormatter
             }
         }
 
-        private void AppendValue(object? value)
+        private void AppendValue(object? value, ReportFormatters formatters)
         {
+            if (value is not null && formatters.Resolve(value) is { } registration)
+            {
+                AppendExpanded(value, container => AppendFormatted(container, registration));
+                return;
+            }
+
             switch (value)
             {
                 case null:
@@ -128,6 +147,10 @@ public static class ValueFormatter
 
                 case IFormattable formattable:
                     _builder.Append(formattable.ToString(format: null, CultureInfo.InvariantCulture));
+                    break;
+
+                case ICommandSequence sequence:
+                    AppendExpanded(sequence, AppendCommands);
                     break;
 
                 case ITuple tuple:
@@ -196,6 +219,70 @@ public static class ValueFormatter
             }
         }
 
+        private void AppendFormatted(object value, ReportFormatters.Registration registration)
+        {
+            var context = new ReportFormatContext(
+                part => Capture(() => Append(part)),
+                replacement => Capture(() => AppendInPlaceOf(value, replacement, registration.Previous)));
+
+            var text = registration.Format(value, context)
+                ?? throw new InvalidOperationException("The formatter returned null.");
+
+            _builder.Append(text);
+        }
+
+        private string Capture(Action append)
+        {
+            var start = _builder.Length;
+            append();
+            var text = _builder.ToString(start, _builder.Length - start);
+            _builder.Length = start;
+            return text;
+        }
+
+        /// <summary>
+        /// Undoes the depth and ancestor entry that <paramref name="value"/> already has, because
+        /// printing the same object again would otherwise give <c>&lt;cycle&gt;</c>.
+        /// </summary>
+        private void AppendInPlaceOf(object value, object? replacement, ReportFormatters formatters)
+        {
+            var wasAncestor = ReferenceEquals(value, replacement) && _ancestors.Remove(value);
+            _depth--;
+
+            try
+            {
+                Append(replacement, formatters);
+            }
+            finally
+            {
+                _depth++;
+
+                if (wasAncestor)
+                {
+                    _ancestors.Add(value);
+                }
+            }
+        }
+
+        private void AppendCommands(ICommandSequence sequence)
+        {
+            if (sequence.Commands.Count == 0)
+            {
+                _builder.Append("[]");
+                return;
+            }
+
+            for (var i = 0; i < sequence.Commands.Count; i++)
+            {
+                if (i > 0)
+                {
+                    _builder.AppendLine();
+                }
+
+                Append(sequence.Commands[i]);
+            }
+        }
+
         private void AppendTuple(ITuple tuple)
         {
             _builder.Append('(');
@@ -222,7 +309,7 @@ public static class ValueFormatter
 
         /// <summary>
         /// Mirrors the record's own <c>Name { Member = value, … }</c> layout, base members first, but
-        /// formats each member with this formatter. A member whose getter throws prints the
+        /// formats each member as the report would. A member whose getter throws prints the
         /// placeholder in its slot so the record's other members still reach the report.
         /// </summary>
         private void AppendRecord(object record)

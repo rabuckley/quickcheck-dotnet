@@ -45,7 +45,7 @@ internal sealed class PropertyMethod
             method,
             ArgumentsGenerator(method, parameters, names, definition.Generators),
             ExplicitExamples(method, parameters, names),
-            definition.Options);
+            ResolvedOptions(definition));
     }
 
     public Task<PropertyResult<PropertyArguments>> CheckAsync(
@@ -85,6 +85,16 @@ internal sealed class PropertyMethod
             _ => throw new UnreachableException()
         };
     }
+
+    private static CheckOptions ResolvedOptions(PropertyDefinition definition) =>
+        definition.Options with
+        {
+            Report = definition.Options.Report with { Formatters = ReportFormattersFor(definition.Formatters) }
+        };
+
+    private static ReportFormatters ReportFormattersFor(Type? formatters) =>
+        (formatters is null ? ReportFormatters.Empty : FormattersResolver.Resolve(formatters))
+            .Add<PropertyArguments>(static (arguments, context) => arguments.Format(context.Format));
 
     private static Generator<PropertyArguments> ArgumentsGenerator(
         MethodInfo method,

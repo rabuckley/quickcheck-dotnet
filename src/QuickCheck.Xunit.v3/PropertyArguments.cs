@@ -20,7 +20,9 @@ internal sealed class PropertyArguments
 
     public object?[] Values { get; }
 
-    public override string ToString()
+    public override string ToString() => Format(ValueFormatter.Format);
+
+    public string Format(Func<object?, string> formatValue)
     {
         if (Values.Length == 0)
         {
@@ -36,7 +38,7 @@ internal sealed class PropertyArguments
                 text.Append(", ");
             }
 
-            text.Append(_names[i]).Append(" = ").Append(ValueFormatter.Format(Values[i]));
+            text.Append(_names[i]).Append(" = ").Append(formatValue(Values[i]));
         }
 
         return text.ToString();

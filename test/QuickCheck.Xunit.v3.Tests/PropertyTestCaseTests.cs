@@ -15,8 +15,24 @@ public sealed class PropertyTestCaseTests
             static Brittle (n) => n > 4 ? throw new InvalidOperationException($"cannot build {n}") : new Brittle(n));
     }
 
+    public sealed record Reading(double Value);
+
+    public static class Formatters
+    {
+        public static ReportFormatters All { get; } = ReportFormatters.Empty
+            .Add<object>(static value => $"object {value}")
+            .Add<int>(static value => $"#{value}");
+    }
+
+    public static class PaddedNumbers
+    {
+        public static ReportFormatters All { get; } = ReportFormatters.Empty.Add<int>(static value => $"#{value:D2}");
+    }
+
     private sealed class Samples
     {
+        public bool Always_false(int a, List<int> b, Reading? c) => false;
+
         public static int Invocations;
 
         public void Sum_is_small(int a, int b) => Assert.True((long)a + b < 100);
@@ -76,11 +92,8 @@ public sealed class PropertyTestCaseTests
         [Example(2)]
         public void Passes_with_pins(int x) => _ = x;
 
-        // Both pins fail, so which one is reported is decided by the canonical
-        // order rather than by whatever order reflection hands the attributes
-        // back in: "x = 2" sorts before "x = 30".
-        [Example(30)]
         [Example(2)]
+        [Example(10)]
         public void Fails_on_either_pin(int x) => Assert.True(x < 0);
     }
 
@@ -102,6 +115,34 @@ public sealed class PropertyTestCaseTests
         Assert.Contains("Minimal counterexample: a = 0, b = 100", report);
         Assert.Contains("Replay with: [Property(Replay = \"11:", report);
         Assert.Empty(messages.OfType<ITestPassed>());
+    }
+
+    [Fact]
+    public async Task PropertyTestCase_WithFormatters_ShouldPrintEachArgumentWithThemUnderItsName()
+    {
+        // Arrange
+        var attribute = new PropertyAttribute { Seed = 11, Formatters = typeof(Formatters) };
+
+        // Act
+        var messages = await TestHost.Run(typeof(Samples), nameof(Samples.Always_false), attribute);
+
+        // Assert
+        var failed = Assert.Single(messages.OfType<ITestFailed>());
+        Assert.Contains("Minimal counterexample: a = #0, b = object System.Collections.Generic.List`1[System.Int32], c = null", failed.Messages[0]);
+    }
+
+    [Fact]
+    public void PropertyTestCase_WithFormattersInItsOptions_ShouldRejectThemRatherThanLoseThemInSerialization()
+    {
+        // Arrange
+        var testMethod = TestHost.TestMethod(typeof(Samples), nameof(Samples.Passes));
+        var options = new CheckOptions { Report = new ReportOptions { Formatters = Formatters.All } };
+
+        // Act
+        PropertyTestCase Act() => new(testMethod, "name", "id", @explicit: false, options: options);
+
+        // Assert
+        Assert.Throws<ArgumentException>("options", Act);
     }
 
     [Theory]
@@ -331,18 +372,18 @@ public sealed class PropertyTestCaseTests
     }
 
     [Fact]
-    public async Task PropertyTestCase_WithSeveralFailingExplicitExamples_ShouldReportTheFirstInCanonicalOrder()
+    public async Task PropertyTestCase_WithFormattersThatReverseExampleOrder_ShouldReportTheFirstByDefaultText()
     {
         // Arrange
-        var attribute = new PropertyAttribute { Seed = 4 };
+        var attribute = new PropertyAttribute { Seed = 4, Formatters = typeof(PaddedNumbers) };
 
         // Act
         var messages = await TestHost.Run(typeof(Samples), nameof(Samples.Fails_on_either_pin), attribute);
 
         // Assert
         var failed = Assert.Single(messages.OfType<ITestFailed>());
-        Assert.Contains("Counterexample: x = 2", failed.Messages[0]);
-        Assert.DoesNotContain("Counterexample: x = 30", failed.Messages[0]);
+        Assert.Contains("Counterexample: x = #10", failed.Messages[0]);
+        Assert.DoesNotContain("Counterexample: x = #02", failed.Messages[0]);
     }
 
     [Fact]

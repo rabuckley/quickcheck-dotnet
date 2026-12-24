@@ -35,7 +35,7 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
                     + $"[Property] attribute but was given {factAttribute.GetType().Name}.");
             }
 
-            definition = definition with { Generators = attribute.Generators };
+            definition = definition with { Generators = attribute.Generators, Formatters = attribute.Formatters };
             definition = definition with { Options = attribute.ToCheckOptions() };
 
             if (definition.Options.Replay is not null && testMethod.Method.IsDefined(typeof(ExampleAttribute), inherit: true))
@@ -45,10 +45,8 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
                     + "names, so the [Example] pins on this method would never be checked. Keep one or the other.");
             }
 
-            // Validation only: neither the resolved generators nor the explicit
-            // examples can be carried on the test case, which has to survive
-            // serialization into the execution process, so the runner reads the
-            // method again.
+            // This only validates. The runner calls Create again, because xUnit must be able to
+            // serialize the test case, and generators, examples and formatters cannot be serialized.
             _ = PropertyMethod.Create(testMethod.Method, definition);
         }
         catch (Exception exception) when (exception

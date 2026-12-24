@@ -29,6 +29,10 @@ public sealed class PropertyTestCase : XunitTestCase, ISelfExecutingXunitTestCas
     /// <paramref name="generators"/> is the <see cref="PropertyAttribute.Generators"/> type. The
     /// other parameters are those of <see cref="XunitTestCase"/>.
     /// </summary>
+    /// <exception cref="ArgumentException">
+    /// The <see cref="CheckOptions.Report"/> of <paramref name="options"/> sets
+    /// <see cref="ReportOptions.Formatters"/>, which cannot be serialized.
+    /// </exception>
     public PropertyTestCase(
         IXunitTestMethod testMethod,
         string testCaseDisplayName,
@@ -60,7 +64,7 @@ public sealed class PropertyTestCase : XunitTestCase, ISelfExecutingXunitTestCas
             sourceFilePath,
             sourceLineNumber,
             timeout,
-            new PropertyDefinition(options ?? CheckOptions.Default, generators),
+            new PropertyDefinition(Serializable(options ?? CheckOptions.Default), generators),
             error)
     {
     }
@@ -105,9 +109,9 @@ public sealed class PropertyTestCase : XunitTestCase, ISelfExecutingXunitTestCas
         _definition ?? throw new InvalidOperationException("The test case has not been initialized or deserialized.");
 
     /// <summary>
-    /// The check configuration for the property, as declared by its
-    /// <see cref="PropertyAttribute"/>. The runner supplies the cancellation
-    /// token.
+    /// The options the <see cref="PropertyAttribute"/> declares, except for
+    /// <see cref="ReportOptions.Formatters"/>, which the runner reads from the
+    /// <see cref="Formatters"/> type.
     /// </summary>
     public CheckOptions Options => Definition.Options;
 
@@ -115,6 +119,11 @@ public sealed class PropertyTestCase : XunitTestCase, ISelfExecutingXunitTestCas
     /// The <see cref="PropertyAttribute.Generators"/> type, if any.
     /// </summary>
     public Type? Generators => _definition?.Generators;
+
+    /// <summary>
+    /// The <see cref="PropertyAttribute.Formatters"/> type, if any.
+    /// </summary>
+    public Type? Formatters => _definition?.Formatters;
 
     /// <summary>
     /// Why the method cannot be run as a property, or <see langword="null"/>
@@ -160,6 +169,7 @@ public sealed class PropertyTestCase : XunitTestCase, ISelfExecutingXunitTestCas
 
         info.AddValue("qc.options", new SerializedCheckOptions(Options));
         info.AddValue("qc.generators", Generators);
+        info.AddValue("qc.formatters", Formatters);
         info.AddValue("qc.error", Error);
     }
 
@@ -171,7 +181,16 @@ public sealed class PropertyTestCase : XunitTestCase, ISelfExecutingXunitTestCas
 
         _definition = new PropertyDefinition(
             info.GetValue<SerializedCheckOptions>("qc.options")?.Options ?? CheckOptions.Default,
-            info.GetValue<Type>("qc.generators"));
+            info.GetValue<Type>("qc.generators"),
+            info.GetValue<Type>("qc.formatters"));
         Error = info.GetValue<string>("qc.error");
     }
+
+    private static CheckOptions Serializable(CheckOptions options) =>
+        options.Report.Formatters == ReportFormatters.Empty
+            ? options
+            : throw new ArgumentException(
+                "Formatters cannot be serialized with the test case. Name the type that supplies them in "
+                + $"{nameof(PropertyAttribute)}.{nameof(PropertyAttribute.Formatters)} instead.",
+                nameof(options));
 }
