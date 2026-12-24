@@ -23,7 +23,9 @@ internal abstract record ExampleRun<T>
 
         public required Exception? Exception { get; init; }
 
-        public FailureKey Key => FailureKey.For(Exception);
+        public required Type? Step { get; init; }
+
+        public FailureKey Key => FailureKey.For(Exception, Step);
     }
 
     public sealed record GenerationFailed : ExampleRun<T>

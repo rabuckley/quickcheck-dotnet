@@ -691,4 +691,16 @@ Each look tests the requirement's count against the stated minimum and against `
 
 During generation, every decision a generator makes is recorded as an integer _choice_, with `0` always meaning the simplest option. A generated value is entirely a function of that choice sequence.
 
-When an example fails, the shrinker edits the choice sequence by deleting spans, merging adjacent collections, zeroing spans, binary-searching individual choices towards zero, shrinking equal choices together, and moving value between numeric pairs. It then replays the generator on the edited sequence and keeps any candidate that still fails in the same way: the same exception type thrown from the same line of the property body (or of the command it ran), or the property returning `false` again. A candidate that fails a different way is not taken, so the minimal counterexample is for the bug the check found first. This is the approach [Hypothesis](https://hypothesis.readthedocs.io/) takes, and its papers and documentation are the best place to read more.
+When an example fails, the shrinker edits the choice sequence by deleting spans, merging adjacent collections, zeroing spans, binary-searching individual choices towards zero, shrinking equal choices together, and moving value between numeric pairs. It then replays the generator on the edited sequence and keeps any simpler candidate that fails in the same way. That means the same exception type thrown from the same line of the property body (or, in a command sequence, from the same line of the same type of command), or the property returning `false` again. The shrinker rejects a candidate that fails a different way, so the minimal counterexample is for the bug the check found first. This is the approach [Hypothesis](https://hypothesis.readthedocs.io/) takes, and its papers and documentation are the best place to read more.
+
+In a Release build the JIT can merge identical calls in a property body, such as two calls to the same throwing helper. Both then report the same line, and the shrinker can move from one failure to the other. If you run tests in Release, turn optimisation off in the test project:
+
+```xml
+<PropertyGroup>
+    <Optimize>false</Optimize>
+</PropertyGroup>
+```
+
+This affects only code compiled into the test project, so QuickCheck and code under test in other projects stay optimised. Most properties run at about the same speed, but a model, generator or property body that does heavy computation can be several times slower. Move that code into a separate, optimised project.
+
+If you leave optimisation on, the shrinker still tells commands of different types apart. It can stop early, with a larger counterexample than necessary, when the JIT recompiles a method partway through a check.

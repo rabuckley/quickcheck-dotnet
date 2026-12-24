@@ -3,6 +3,9 @@
     <PropertyGroup>
         <IsPackable>false</IsPackable>
         <OutputType>Exe</OutputType>
+        <!-- The JIT can merge identical throwing calls in optimised code. ShrinkingTests needs
+             them to report different lines. -->
+        <Optimize>false</Optimize>
     </PropertyGroup>
 
     <ItemGroup>

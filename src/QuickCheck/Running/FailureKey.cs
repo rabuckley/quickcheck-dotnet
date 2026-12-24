@@ -5,25 +5,29 @@ using System.Reflection;
 namespace QuickCheck.Running;
 
 /// <summary>
-/// Identifies how an example failed: the exception type and the user frame it left through, or
-/// neither when the property returned <see langword="false"/>.
+/// Identifies how an example failed. Every member is <see langword="null"/> when the property
+/// returned <see langword="false"/>.
 /// </summary>
 /// <param name="ExceptionType">
-/// The type of exception thrown, or <see langword="null"/> when the property returned <see langword="false"/>.
+/// The type of exception thrown.
 /// </param>
 /// <param name="Origin">
-/// The frame in user code the exception left through, or <see langword="null"/> when there was no
-/// exception or its trace holds no user frame.
+/// The frame in user code the exception left through, or <see langword="null"/> when its trace
+/// holds no user frame.
 /// </param>
-internal readonly record struct FailureKey(Type? ExceptionType, FailureOrigin? Origin)
+/// <param name="Step">
+/// The type of the command or invariant delegate that threw, or <see langword="null"/> when
+/// neither did.
+/// </param>
+internal readonly record struct FailureKey(Type? ExceptionType, FailureOrigin? Origin, Type? Step)
 {
     public static FailureKey None => default;
 
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2026",
-        Justification = "A frame whose method metadata was trimmed is skipped, so the key degrades to the exception type alone rather than breaking.")]
-    public static FailureKey For(Exception? exception)
+        Justification = "A frame whose method metadata was trimmed is skipped, so Origin is less precise or null rather than the key breaking.")]
+    public static FailureKey For(Exception? exception, Type? step)
     {
         if (exception is null)
         {
@@ -52,7 +56,7 @@ internal readonly record struct FailureKey(Type? ExceptionType, FailureOrigin? O
             origin = new FailureOrigin(method, frame.GetFileLineNumber());
         }
 
-        return new FailureKey(exception.GetType(), origin);
+        return new FailureKey(exception.GetType(), origin, step);
     }
 
     private static bool IsLibrary(MethodBase method) => method.Module.Assembly == typeof(FailureKey).Assembly;
@@ -64,9 +68,8 @@ internal readonly record struct FailureKey(Type? ExceptionType, FailureOrigin? O
             || assembly.GetName().Name is { } name && name.StartsWith("System.", StringComparison.Ordinal);
     }
 
-    // GetFrames is unfiltered: StackTrace.ToString is what honours the attribute, so the walk
-    // has to. Enclosing types are checked so that an attribute on an adapter class covers the
-    // compiler-generated state machines nested inside it.
+    // StackTrace.GetFrames includes frames that StackTrace.ToString hides. Checking the enclosing
+    // types lets an attribute on a class cover the compiler-generated state machines nested in it.
     private static bool IsHidden(MethodBase method)
     {
         if (method.IsDefined(typeof(StackTraceHiddenAttribute), inherit: false))
@@ -87,9 +90,7 @@ internal readonly record struct FailureKey(Type? ExceptionType, FailureOrigin? O
 }
 
 /// <summary>
-/// The frame in user code an exception left through: the outermost frame that is neither part of
-/// this library, the runtime, nor hidden from stack traces, before the first frame of this library.
+/// The last user frame an exception left before it reached this library, ignoring runtime frames
+/// and frames hidden from stack traces. <paramref name="Line"/> is 0 when no symbols are available.
 /// </summary>
-/// <param name="Method">The method of the frame.</param>
-/// <param name="Line">The source line of the frame, or 0 when no symbols are available.</param>
 internal readonly record struct FailureOrigin(MethodBase Method, int Line);

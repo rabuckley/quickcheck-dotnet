@@ -9,9 +9,9 @@ internal static class ExampleRun
     /// Generates one example and runs <paramref name="body"/> on it.
     /// </summary>
     /// <remarks>
-    /// <paramref name="cancellationToken"/> is not passed to the generator or the body; it only
-    /// distinguishes one that abandoned the check because that token was cancelled — which
-    /// propagates — from one that threw, which is recorded as a run of its own.
+    /// The generator and the body do not receive <paramref name="cancellationToken"/>. An
+    /// <see cref="OperationCanceledException"/> from either propagates if the token is cancelled.
+    /// Otherwise the run records it like any other exception.
     /// </remarks>
     public static async ValueTask<ExampleRun<T>> ExecuteAsync<T>(
         ChoiceSource source,
@@ -52,7 +52,8 @@ internal static class ExampleRun
             {
                 Choices = source.Recorded,
                 Spans = source.Spans,
-                Exception = failed.Exception
+                Exception = failed.Exception,
+                Step = failed.Step
             },
             _ => throw new UnreachableException()
         };
@@ -63,12 +64,12 @@ internal static class ExampleRun
         Func<T, ValueTask<bool>> body,
         CancellationToken cancellationToken)
     {
-        var scope = new StatisticsScope();
+        var scope = new ExampleScope();
 
         try
         {
             bool holds;
-            Property.CurrentStatistics.Value = scope;
+            Property.CurrentExample.Value = scope;
 
             try
             {
@@ -76,18 +77,15 @@ internal static class ExampleRun
             }
             finally
             {
-                // Belt and braces: an async method restores the caller's execution context on exit,
-                // so the sink cannot leak out of this method; clearing it here only bounds it to the
-                // body call within this method as well.
-                Property.CurrentStatistics.Value = null;
+                Property.CurrentExample.Value = null;
             }
 
             if (!holds)
             {
-                return new BodyOutcome.Failed { Exception = null };
+                return new BodyOutcome.Failed { Exception = null, Step = null };
             }
 
-            return scope.Recorded is { } statistics
+            return scope.Statistics is { } statistics
                 ? new BodyOutcome.Passed { Statistics = statistics }
                 : BodyOutcome.Passed.Empty;
         }
@@ -101,7 +99,7 @@ internal static class ExampleRun
         }
         catch (Exception exception)
         {
-            return new BodyOutcome.Failed { Exception = exception };
+            return new BodyOutcome.Failed { Exception = exception, Step = scope.FailingStepOf(exception) };
         }
     }
 }
