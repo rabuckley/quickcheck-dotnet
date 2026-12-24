@@ -29,11 +29,9 @@ internal sealed class GeneratorResolver
     // A member asked for by name may be private: naming a helper on your own test
     // class is normal. A member found by type may not, or a registry could not keep
     // private helpers without making every parameter of that type ambiguous.
-    private const BindingFlags MembersByName =
-        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.FlattenHierarchy;
+    private const BindingFlags MembersByName = BindingFlags.Public | BindingFlags.NonPublic;
 
-    private const BindingFlags MembersByType =
-        BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy;
+    private const BindingFlags MembersByType = BindingFlags.Public;
 
     private static readonly HashSet<Type> ListTypes =
     [
@@ -105,8 +103,8 @@ internal sealed class GeneratorResolver
             : _registry is { } registry && registry != _testClass ? [_testClass, registry] : [_testClass];
 
         var matches = sources
-            .SelectMany(s => s.GetMember(attribute.MemberName, MembersByName).Select(member => (Source: s, Member: member)))
-            .Where(static match => IsGeneratorMember(match.Member))
+            .SelectMany(static s => StaticMember.VisibleMembers(s, MembersByName))
+            .Where(member => member.Name == attribute.MemberName && IsGeneratorType(StaticMember.ValueType(member)))
             .ToList();
 
         var sourceNames = string.Join(" or ", sources.Select(TypeName));
@@ -115,7 +113,7 @@ internal sealed class GeneratorResolver
         {
             [] => throw new PropertyDefinitionException(
                 $"no static generator member named '{attribute.MemberName}' was found on {sourceNames}."),
-            [var match] => CheckedMemberGenerator(match.Member, type),
+            [var member] => CheckedMemberGenerator(member, type),
             _ => throw new PropertyDefinitionException(
                 $"the generator name '{attribute.MemberName}' is ambiguous: it matches members on {sourceNames}.")
         };
@@ -124,15 +122,15 @@ internal sealed class GeneratorResolver
     private object CheckedMemberGenerator(MemberInfo member, Type type)
     {
         var expected = GeneratorReflection.GeneratorTypeFor(type);
-        var actual = GeneratorMemberType(member);
+        var actual = StaticMember.ValueType(member);
 
         if (!expected.IsAssignableFrom(actual))
         {
             throw new PropertyDefinitionException(
-                $"'{MemberName(member)}' is a {TypeName(actual)}, not a {TypeName(expected)}.");
+                $"'{StaticMember.Name(member)}' is a {TypeName(actual)}, not a {TypeName(expected)}.");
         }
 
-        return MemberGenerator(member);
+        return StaticMember.Read(member);
     }
 
     private object ResolveTyped(Type type, ParameterNullability? nullability)
@@ -228,14 +226,14 @@ internal sealed class GeneratorResolver
         }
 
         var expected = GeneratorReflection.GeneratorTypeFor(type);
-        var matches = _registry.GetMembers(MembersByType)
-            .Where(member => IsGeneratorMember(member) && expected.IsAssignableFrom(GeneratorMemberType(member)))
+        var matches = StaticMember.VisibleMembers(_registry, MembersByType)
+            .Where(member => expected.IsAssignableFrom(StaticMember.ValueType(member)))
             .ToList();
 
         return matches switch
         {
             [] => null,
-            [var member] => MemberGenerator(member),
+            [var member] => StaticMember.Read(member),
             _ => throw new PropertyDefinitionException(
                 $"{TypeName(_registry)} has more than one {TypeName(expected)} member "
                 + $"({string.Join(", ", matches.Select(static m => m.Name))}); name one with [Generator].")
@@ -411,26 +409,6 @@ internal sealed class GeneratorResolver
         || (outer.IsArray && ContainsType(outer.GetElementType()!, target))
         || outer.GetGenericArguments().Any(argument => ContainsType(argument, target));
 
-    private static bool IsGeneratorMember(MemberInfo member)
-    {
-        // A static auto-property's backing field, or a primary constructor's capture
-        // field, has the same Generator<T> type as the member the author wrote:
-        // counting both would make every such registry entry ambiguous.
-        if (member.IsDefined(typeof(CompilerGeneratedAttribute)))
-        {
-            return false;
-        }
-
-        return member switch
-        {
-            PropertyInfo property => property.GetIndexParameters().Length == 0 && IsGeneratorType(property.PropertyType),
-            FieldInfo field => IsGeneratorType(field.FieldType),
-            MethodInfo method => method.GetParameters().Length == 0 && !method.IsGenericMethodDefinition
-                                 && !method.IsSpecialName && IsGeneratorType(method.ReturnType),
-            _ => false
-        };
-    }
-
     private static bool IsGeneratorType(Type type)
     {
         for (var current = type; current is not null; current = current.BaseType)
@@ -443,52 +421,6 @@ internal sealed class GeneratorResolver
 
         return false;
     }
-
-    private static Type GeneratorMemberType(MemberInfo member) => member switch
-    {
-        PropertyInfo property => property.PropertyType,
-        FieldInfo field => field.FieldType,
-        MethodInfo method => method.ReturnType,
-        _ => throw new System.Diagnostics.UnreachableException()
-    };
-
-    private static object MemberGenerator(MemberInfo member)
-    {
-        object? generator;
-
-        try
-        {
-            generator = member switch
-            {
-                PropertyInfo property => property.GetValue(null),
-                FieldInfo field => field.GetValue(null),
-                MethodInfo method => method.Invoke(null, null),
-                _ => throw new System.Diagnostics.UnreachableException()
-            };
-        }
-        catch (Exception exception) when (exception is TargetInvocationException or TypeInitializationException)
-        {
-            var cause = Unwrap(exception);
-
-            throw new PropertyDefinitionException(
-                $"'{MemberName(member)}' threw {cause.GetType().Name}: {cause.Message}", cause);
-        }
-
-        return generator ?? throw new PropertyDefinitionException($"'{MemberName(member)}' returned null.");
-    }
-
-    /// <summary>
-    /// What a member actually threw. Reflection reports it wrapped in a
-    /// <see cref="TargetInvocationException"/>, and a static initializer's failure in a
-    /// <see cref="TypeInitializationException"/>, neither of which says anything the member's own
-    /// name does not.
-    /// </summary>
-    private static Exception Unwrap(Exception exception) =>
-        exception is TargetInvocationException or TypeInitializationException && exception.InnerException is { } inner
-            ? Unwrap(inner)
-            : exception;
-
-    private static string MemberName(MemberInfo member) => $"{TypeName(member.DeclaringType!)}.{member.Name}";
 
     internal static string TypeName(Type type)
     {
