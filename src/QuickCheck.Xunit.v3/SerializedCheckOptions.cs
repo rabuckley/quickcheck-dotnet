@@ -31,6 +31,7 @@ internal sealed class SerializedCheckOptions : IXunitSerializable
         info.AddValue("mdr", Options.MaxDiscardRatio);
         info.AddValue("msa", Options.MaxShrinkAttempts);
         info.AddValue("msw", Options.MaxShrinkWork);
+        info.AddValue("mri", Options.Report.MaxItems);
         info.AddValue("cc", Options.CoverageConfidence?.Certainty);
         info.AddValue("ct", Options.CoverageConfidence?.Tolerance);
     }
@@ -50,6 +51,7 @@ internal sealed class SerializedCheckOptions : IXunitSerializable
             MaxDiscardRatio = info.GetValue<int?>("mdr") ?? CheckOptions.Default.MaxDiscardRatio,
             MaxShrinkAttempts = info.GetValue<int?>("msa") ?? CheckOptions.Default.MaxShrinkAttempts,
             MaxShrinkWork = info.GetValue<int?>("msw") ?? CheckOptions.Default.MaxShrinkWork,
+            Report = new ReportOptions { MaxItems = info.GetValue<int?>("mri") ?? ReportOptions.Default.MaxItems },
             CoverageConfidence = info.GetValue<long?>("cc") is { } certainty
                 ? new Confidence { Certainty = certainty, Tolerance = info.GetValue<double?>("ct") ?? Confidence.Default.Tolerance }
                 : null

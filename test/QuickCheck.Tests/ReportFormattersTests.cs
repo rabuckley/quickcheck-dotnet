@@ -164,6 +164,19 @@ public sealed class ReportFormattersTests
     }
 
     [Fact]
+    public void Format_WithMoreCommandsThanMaxItems_ShouldPrintEveryStepInOrder()
+    {
+        // Arrange
+        var sequence = new CommandSequence<int, object>(static () => 0, [new Push(7), new Push(9)]);
+
+        // Act
+        var formatted = ValueFormatter.Format(sequence, new ReportOptions { MaxItems = 1 });
+
+        // Assert
+        Assert.Equal("Push { Value = 7 }" + Environment.NewLine + "Push { Value = 9 }", formatted);
+    }
+
+    [Fact]
     public void Formatter_ShouldOverrideBuiltInFormatsButNotNull()
     {
         // Arrange
@@ -336,6 +349,23 @@ public sealed class ReportFormattersTests
         {
             CultureInfo.CurrentCulture = original;
         }
+    }
+
+    [Fact]
+    public void Format_WithOptions_ShouldUseTheFormattersAndItemLimit()
+    {
+        // Arrange
+        var options = new ReportOptions
+        {
+            Formatters = ReportFormatters.Empty.Add<int>(static value => $"#{value}"),
+            MaxItems = 2
+        };
+
+        // Act
+        var formatted = ValueFormatter.Format(new[] { 1, 2, 3 }, options);
+
+        // Assert
+        Assert.Equal("[#1, #2, … 1 more]", formatted);
     }
 
     [Fact]

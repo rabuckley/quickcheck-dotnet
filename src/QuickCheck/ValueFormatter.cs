@@ -20,8 +20,6 @@ namespace QuickCheck;
 /// </remarks>
 public static class ValueFormatter
 {
-    private const int MaxCollectionItems = 100;
-
     /// <summary>
     /// The number of levels of nested values, such as tuples, collections and records, that print
     /// before the rest prints as <c>…</c>.
@@ -346,9 +344,15 @@ public static class ValueFormatter
 
             foreach (var item in items)
             {
-                if (count == MaxCollectionItems)
+                if (count == _options.MaxItems)
                 {
                     _builder.Append(", …");
+
+                    if (KnownCount(items) is { } total && total > count)
+                    {
+                        _builder.Append(' ').Append(total - count).Append(" more");
+                    }
+
                     break;
                 }
 
@@ -417,6 +421,53 @@ public static class ValueFormatter
         {
             return "<Message threw>";
         }
+    }
+
+    /// <summary>
+    /// Reads <c>Count</c> only from arrays and standard collections, because any other <c>Count</c>
+    /// may do the work that the item limit avoids. For example,
+    /// <see cref="System.Text.RegularExpressions.MatchCollection"/> finds every match, and
+    /// <see cref="System.Collections.ObjectModel.ReadOnlyCollection{T}"/> asks the list it wraps.
+    /// </summary>
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2075:MembersOnUnannotatedType",
+        Justification = "If trimming removes the collection interface or its Count property, "
+            + "the report still shows the ellipsis and omits only the 'N more' count.")]
+    private static int? KnownCount(IEnumerable items)
+    {
+        if (items is Array array)
+        {
+            return array.Length;
+        }
+
+        var itemsType = items.GetType();
+
+        if (itemsType.Namespace is not ("System.Collections.Generic"
+            or "System.Collections.Concurrent"
+            or "System.Collections.Frozen"
+            or "System.Collections.Immutable"))
+        {
+            return null;
+        }
+
+        if (items is ICollection collection)
+        {
+            return collection.Count;
+        }
+
+        // HashSet<T>, among others, implements only the generic interfaces.
+        foreach (var type in itemsType.GetInterfaces())
+        {
+            if (type.IsGenericType
+                && (type.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>)
+                    || type.GetGenericTypeDefinition() == typeof(ICollection<>)))
+            {
+                return (int?)type.GetProperty(nameof(ICollection.Count))?.GetValue(items);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

@@ -43,6 +43,8 @@ public sealed class PropertyTestCaseTests
 
         public ValueTask<bool> ValueTask_verdict(string s) => ValueTask.FromResult(Strings_are_short(s));
 
+        public bool Lists_are_short(List<int> items) => items.Count < 3;
+
         public async Task Async_bodies_fail_after_awaiting(List<int> items)
         {
             await Task.Yield();
@@ -129,6 +131,20 @@ public sealed class PropertyTestCaseTests
         // Assert
         var failed = Assert.Single(messages.OfType<ITestFailed>());
         Assert.Contains("Minimal counterexample: a = #0, b = object System.Collections.Generic.List`1[System.Int32], c = null", failed.Messages[0]);
+    }
+
+    [Fact]
+    public async Task PropertyTestCase_WithMaxReportedItems_ShouldLimitTheItemsInTheReport()
+    {
+        // Arrange
+        var attribute = new PropertyAttribute { Seed = 11, MaxReportedItems = 1 };
+
+        // Act
+        var messages = await TestHost.Run(typeof(Samples), nameof(Samples.Lists_are_short), attribute);
+
+        // Assert
+        var failed = Assert.Single(messages.OfType<ITestFailed>());
+        Assert.Contains("Minimal counterexample: items = [0, … 2 more]", failed.Messages[0]);
     }
 
     [Fact]
