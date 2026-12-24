@@ -33,14 +33,25 @@ public static class ValueFormatter
     /// </summary>
     /// <remarks>
     /// The output is for people reading a report, not for parsing: its exact text may change
-    /// between versions. Record and <see cref="Memory{T}"/> expansion rely on reflection, so
-    /// under trimming they fall back to the value's own <c>ToString</c>.
+    /// between versions. Formatting runs with <see cref="CultureInfo.InvariantCulture"/> as the
+    /// current culture. Record and <see cref="Memory{T}"/> expansion rely on reflection, so under
+    /// trimming they fall back to the value's own <c>ToString</c>.
     /// </remarks>
     public static string Format(object? value)
     {
-        var rendering = new Rendering();
-        rendering.Append(value);
-        return rendering.ToString();
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+
+        try
+        {
+            var rendering = new Rendering();
+            rendering.Append(value);
+            return rendering.ToString();
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
     }
 
     /// <summary>
