@@ -13,6 +13,17 @@ internal sealed class RunStatistics
     private readonly Dictionary<string, double> _coverMinimums = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// Gets whether a <see cref="CoverageLook"/> has found every requirement stated so far met.
+    /// </summary>
+    public bool IsCoverageSettled { get; private set; }
+
+    /// <summary>
+    /// Records that every requirement stated so far is met. It holds until an example states a new
+    /// requirement or raises a minimum.
+    /// </summary>
+    public void SettleCoverage() => IsCoverageSettled = true;
+
+    /// <summary>
     /// Counts one passed example: each label it hit counts once, a label it registered without
     /// hitting still appears (at its existing count), each collected value counts once, and a covered
     /// label keeps the largest minimum required so far.
@@ -42,9 +53,11 @@ internal sealed class RunStatistics
 
         foreach (var (label, minimumPercent) in example.CoverMinimums)
         {
-            _coverMinimums[label] = _coverMinimums.TryGetValue(label, out var existing)
-                ? Math.Max(existing, minimumPercent)
-                : minimumPercent;
+            if (!_coverMinimums.TryGetValue(label, out var existing) || minimumPercent > existing)
+            {
+                _coverMinimums[label] = minimumPercent;
+                IsCoverageSettled = false;
+            }
         }
     }
 
@@ -56,8 +69,8 @@ internal sealed class RunStatistics
         _coverMinimums.Select(requirement => (requirement.Value, _labels[requirement.Key]));
 
     /// <summary>
-    /// Takes a snapshot in which every requirement is met, for a replayed example, which is never
-    /// held to a coverage requirement.
+    /// Takes a snapshot in which every requirement is met, for a check whose coverage is settled and
+    /// for a replayed example, which is never held to a coverage requirement.
     /// </summary>
     public PropertyStatistics ToPropertyStatistics() => ToPropertyStatistics(static (_, _) => true);
 

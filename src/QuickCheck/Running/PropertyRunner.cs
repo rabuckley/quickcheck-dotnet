@@ -11,13 +11,20 @@ namespace QuickCheck.Running;
 /// </summary>
 internal sealed class PropertyRunner<T>
 {
+    // Run numbers are ints, and a fast body under a long MinDuration would overflow them in under
+    // ten minutes. Stopping at the first pass after this many leaves room for the discards before it.
+    private const int MaxTimedExamples = 1_000_000_000;
+
     private readonly Generator<T> _generator;
     private readonly Func<T, ValueTask<bool>> _body;
+    private readonly TimeProvider _timeProvider;
 
-    public PropertyRunner(Generator<T> generator, Func<T, ValueTask<bool>> body)
+    public PropertyRunner(
+        Generator<T> generator, Func<T, ValueTask<bool>> body, TimeProvider? timeProvider = null)
     {
         _generator = generator;
         _body = body;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>
@@ -105,8 +112,13 @@ internal sealed class PropertyRunner<T>
             }
         }
 
-        // With a coverage confidence the loop has no fixed length: it ends when the coverage is
-        // decided, and is bounded by cancellation rather than by the counters.
+        // Started after the explicit examples, which come on top of MinDuration as they do of
+        // RunCount.
+        var started = _timeProvider.GetTimestamp();
+
+        // With a minimum duration or a coverage confidence the loop has no fixed length: it ends when
+        // the time is up and the coverage is decided, and an undecided coverage is bounded by
+        // cancellation rather than by the counters.
         for (var run = 0;; run++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -122,41 +134,39 @@ internal sealed class PropertyRunner<T>
                     passed++;
                     statistics.Merge(passedRun.Statistics);
 
-                    if (confidence is null)
+                    if (confidence is not null && !statistics.IsCoverageSettled)
                     {
-                        if (passed == options.RunCount)
+                        if (!CoverageLook.IsDue(passed, options.RunCount))
                         {
-                            return PropertyResult.Passed<T>(seed, passed, discards, explicitExamples, Snapshot());
+                            break;
                         }
 
-                        break;
+                        var look = new CoverageLook(confidence, passed, looks++);
+
+                        var verdicts = statistics.CoverRequirements
+                            .Select(requirement => look.Verdict(requirement.MinimumPercent, requirement.Count))
+                            .ToArray();
+
+                        // A shortfall ends the check before RunCount.
+                        if (Array.Exists(verdicts, static verdict => verdict == CoverageVerdict.Unmet))
+                        {
+                            return PropertyResult.InsufficientCoverage<T>(
+                                seed, passed, discards, explicitExamples, statistics.ToPropertyStatistics(look));
+                        }
+
+                        if (!Array.TrueForAll(verdicts, static verdict => verdict == CoverageVerdict.Met))
+                        {
+                            break;
+                        }
+
+                        // The decision stands, so the check can pass between looks without spending
+                        // more of the error budget. It still waits for RunCount and MinDuration.
+                        statistics.SettleCoverage();
                     }
 
-                    if (!CoverageLook.IsDue(passed, options.RunCount))
+                    if (HasRunLongEnough())
                     {
-                        break;
-                    }
-
-                    var look = new CoverageLook(confidence, passed, looks++);
-
-                    var verdicts = statistics.CoverRequirements
-                        .Select(requirement => look.Verdict(requirement.MinimumPercent, requirement.Count))
-                        .ToArray();
-
-                    // A rate known to lie within the tolerance is met, so a requirement the check
-                    // has settled never fails it; a shortfall ends the check before RunCount, but a
-                    // check whose requirements are all met still waits for it.
-                    if (passed >= options.RunCount
-                        && Array.TrueForAll(verdicts, static verdict => verdict == CoverageVerdict.Met))
-                    {
-                        return PropertyResult.Passed<T>(
-                            seed, passed, discards, explicitExamples, statistics.ToPropertyStatistics(look));
-                    }
-
-                    if (Array.Exists(verdicts, static verdict => verdict == CoverageVerdict.Unmet))
-                    {
-                        return PropertyResult.InsufficientCoverage<T>(
-                            seed, passed, discards, explicitExamples, statistics.ToPropertyStatistics(look));
+                        return PropertyResult.Passed<T>(seed, passed, discards, explicitExamples, Snapshot());
                     }
 
                     break;
@@ -200,10 +210,18 @@ internal sealed class PropertyRunner<T>
             }
         }
 
-        // Between looks a requirement is held to the standard of the look that would come next.
+        // The clock comes last, so that the examples before RunCount do not pay for reading it.
+        bool HasRunLongEnough() => passed >= options.RunCount
+            && (passed + discards >= MaxTimedExamples
+                || _timeProvider.GetElapsedTime(started) >= options.MinDuration);
+
+        // Until coverage is settled, a requirement is held to the standard of the look that would
+        // come next.
         PropertyStatistics Snapshot() => confidence is null
             ? statistics.ToPropertyStatistics(passed)
-            : statistics.ToPropertyStatistics(new CoverageLook(confidence, passed, looks));
+            : statistics.IsCoverageSettled
+                ? statistics.ToPropertyStatistics()
+                : statistics.ToPropertyStatistics(new CoverageLook(confidence, passed, looks));
     }
 
     private async ValueTask<PropertyResult<T>> CheckSingleAsync(

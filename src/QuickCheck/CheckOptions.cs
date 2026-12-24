@@ -13,9 +13,10 @@ public sealed record CheckOptions
 
     /// <summary>
     /// Gets the number of generated examples that must pass before the property is reported as
-    /// passed. When <see cref="CoverageConfidence"/> is set it is the fewest that must pass; the
-    /// check may run longer. Examples pinned with <see cref="Property{T}.Example"/> are checked on
-    /// top of this count rather than out of it. The default is 100.
+    /// passed. When <see cref="MinDuration"/> or <see cref="CoverageConfidence"/> is set it is the
+    /// fewest that must pass; the check may run longer. Examples pinned with
+    /// <see cref="Property{T}.Example"/> are checked on top of this count rather than out of it. The
+    /// default is 100.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">
     /// The value is less than or equal to zero.
@@ -31,9 +32,40 @@ public sealed record CheckOptions
     } = 100;
 
     /// <summary>
+    /// Gets the shortest time to keep generating examples for. Once <see cref="RunCount"/> examples
+    /// have passed, the check carries on until this much time is up and passes on the next example
+    /// that does. The default, <see cref="TimeSpan.Zero"/>, ends it at <see cref="RunCount"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The clock decides how many examples of the sequence are checked, never what they are, so a
+    /// failure replays from its token as usual. The time starts after the examples pinned with
+    /// <see cref="Property{T}.Example"/> and does not limit shrinking.
+    /// </para>
+    /// <para>
+    /// When <see cref="CoverageConfidence"/> is set, the check also carries on until a look has found
+    /// every requirement met. A check stops waiting for the time once it has drawn 1,000,000,000
+    /// examples, because a <see cref="QuickCheck.Replay"/> token has to be able to number them.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The value is negative.
+    /// </exception>
+    public TimeSpan MinDuration
+    {
+        get;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, TimeSpan.Zero);
+            field = value;
+        }
+    }
+
+    /// <summary>
     /// Gets the seed that examples are generated from, or <see langword="null"/> to choose a fresh
-    /// seed for each check. The same seed and options always generate the same examples, and the seed
-    /// used is reported in <see cref="PropertyResult{T}.Seed"/>.
+    /// seed for each check. The same seed and options always generate the same examples, although
+    /// with <see cref="MinDuration"/> the clock decides how many of them are checked. The seed used
+    /// is reported in <see cref="PropertyResult{T}.Seed"/>.
     /// </summary>
     public ulong? Seed { get; init; }
 

@@ -25,6 +25,7 @@ internal sealed class SerializedCheckOptions : IXunitSerializable
         ArgumentNullException.ThrowIfNull(info);
 
         info.AddValue("rc", Options.RunCount);
+        info.AddValue("md", Options.MinDuration);
         info.AddValue("seed", Options.Seed);
         info.AddValue("replay", Options.Replay?.ToString());
         info.AddValue("mdr", Options.MaxDiscardRatio);
@@ -43,6 +44,7 @@ internal sealed class SerializedCheckOptions : IXunitSerializable
         _options = new CheckOptions
         {
             RunCount = info.GetValue<int?>("rc") ?? CheckOptions.Default.RunCount,
+            MinDuration = info.GetValue<TimeSpan?>("md") ?? CheckOptions.Default.MinDuration,
             Seed = info.GetValue<ulong?>("seed"),
             Replay = info.GetValue<string>("replay") is { } replay ? Replay.Parse(replay) : null,
             MaxDiscardRatio = info.GetValue<int?>("mdr") ?? CheckOptions.Default.MaxDiscardRatio,

@@ -56,6 +56,7 @@ public sealed class PropertyDiscovererTests
         var attribute = new PropertyAttribute
         {
             RunCount = 7,
+            MinDuration = 1500,
             Seed = 9,
             MaxShrinkAttempts = 3,
             MaxShrinkWork = 4,
@@ -68,6 +69,7 @@ public sealed class PropertyDiscovererTests
 
         // Assert
         Assert.Equal(7, testCase.Options.RunCount);
+        Assert.Equal(TimeSpan.FromSeconds(1.5), testCase.Options.MinDuration);
         Assert.Equal(9UL, testCase.Options.Seed);
         Assert.Equal(3, testCase.Options.MaxShrinkAttempts);
         Assert.Equal(4, testCase.Options.MaxShrinkWork);
@@ -135,6 +137,19 @@ public sealed class PropertyDiscovererTests
         Assert.Equal(3, set.Options.MaxDiscardRatio);
         Assert.Equal(CheckOptions.Default.MaxDiscardRatio, unset.Options.MaxDiscardRatio);
         Assert.Contains("MaxDiscardRatio", negative.Error);
+    }
+
+    [Fact]
+    public async Task Discover_WithNegativeMinDuration_ShouldReportItAtDiscovery()
+    {
+        // Arrange
+        var attribute = new PropertyAttribute { MinDuration = -1 };
+
+        // Act
+        var testCase = Assert.IsType<PropertyTestCase>(await TestHost.Discover(typeof(Samples), nameof(Samples.Fine), attribute));
+
+        // Assert
+        Assert.Contains("MinDuration", testCase.Error);
     }
 
     [Fact]
@@ -267,6 +282,7 @@ public sealed class PropertyTestCaseSerializationTests
         var options = new CheckOptions
         {
             RunCount = 7,
+            MinDuration = TimeSpan.FromSeconds(20),
             Seed = 9,
             Replay = new Replay(9, 3),
             MaxDiscardRatio = 3,
