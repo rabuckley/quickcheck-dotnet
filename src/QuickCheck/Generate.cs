@@ -64,6 +64,11 @@ public static partial class Generate
     /// <typeparam name="T">The type of value to generate.</typeparam>
     /// <param name="factory">The function that creates the underlying generator.</param>
     /// <returns>A generator that draws from the generator <paramref name="factory"/> returns.</returns>
+    /// <remarks>
+    /// An example that recurses too deeply is discarded. In a <see cref="Frequency{T}"/> or
+    /// <see cref="OneOf{T}"/>, list a base case first, because shrinking moves
+    /// towards the first generator.
+    /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="factory"/> is <see langword="null"/>.</exception>
     public static Generator<T> Deferred<T>(Func<Generator<T>> factory)
     {

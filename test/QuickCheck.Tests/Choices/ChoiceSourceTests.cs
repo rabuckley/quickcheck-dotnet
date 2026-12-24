@@ -21,6 +21,26 @@ public sealed class ChoiceSourceTests
         Assert.Empty(source.Spans);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Draw_NestedToTheDepthLimit_ShouldDiscardOnlyADeeperDraw(bool sampling)
+    {
+        // Arrange
+        var random = Xoshiro256StarStar.ForRun(seed: 1, run: 0);
+        var source = sampling ? ChoiceSource.ForSampling(random) : ChoiceSource.FromRandom(random);
+
+        // Act & Assert
+        Assert.Equal(ChoiceSource.MaxDepth, source.Draw(Nested(ChoiceSource.MaxDepth)));
+        Assert.Throws<DiscardException>(() => source.Draw(Nested(ChoiceSource.MaxDepth + 1)));
+
+        // The discarded draw must not leave the depth raised.
+        Assert.Equal(ChoiceSource.MaxDepth, source.Draw(Nested(ChoiceSource.MaxDepth)));
+
+        static Generator<int> Nested(int draws) => Generate.From(source =>
+            draws == 1 ? 1 : 1 + source.Draw(Nested(draws - 1)));
+    }
+
     [Fact]
     public void ForceChoice_WhenGenerating_ShouldRecordTheForcedValue()
     {

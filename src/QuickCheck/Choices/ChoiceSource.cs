@@ -28,6 +28,12 @@ public sealed class ChoiceSource
     /// </summary>
     internal const int MaxChoices = 100_000;
 
+    // A check of the remaining stack would vary by thread and build, so a replay could discard an
+    // example that the original run did not. In a debug build, 1,000 nested draws from the built-in
+    // generators fit in 512 KB. The rest of a 1.5 MB stack is for a body that recurses over the
+    // value.
+    internal const int MaxDepth = 1_000;
+
     // 1 in 16 draws with declared boundaries snap to one, so edge cases show
     // up early.
     private const double BoundaryProbability = 1.0 / 16;
@@ -44,6 +50,7 @@ public sealed class ChoiceSource
     private readonly List<Choice>? _recorded;
     private readonly List<ChoiceSpan>? _spans;
     private int _count;
+    private int _depth;
 
     private ChoiceSource(IReadOnlyList<Choice>? prefix, Xoshiro256StarStar? random, bool record)
     {
@@ -82,17 +89,20 @@ public sealed class ChoiceSource
     /// <param name="generator">The generator to draw from.</param>
     /// <returns>The value that <paramref name="generator"/> produced.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="generator"/> is <see langword="null"/>.</exception>
-    /// <exception cref="DiscardException">The example exceeded the maximum number of choices.</exception>
+    /// <exception cref="DiscardException">
+    /// The example exceeded the maximum number of choices or of nested draws.
+    /// </exception>
     public T Draw<T>(Generator<T> generator)
     {
         ArgumentNullException.ThrowIfNull(generator);
 
-        if (_spans is null)
+        if (_depth >= MaxDepth)
         {
-            return generator.Generate(this);
+            throw new DiscardException("Example exceeded the maximum number of nested draws.");
         }
 
         var start = _count;
+        _depth++;
 
         try
         {
@@ -100,13 +110,15 @@ public sealed class ChoiceSource
         }
         finally
         {
+            _depth--;
+
             // Empty spans carry no structure worth deleting, and a wrapper whose body is one draw
             // of an inner generator (Select, Deferred, a filter whose first candidate passes)
             // closes on the bounds the inner span just closed on; one span carries the structure
             // of both, and a second only costs the shrinker repeated attempts.
             var span = new ChoiceSpan(start, _count);
 
-            if (_count > start && (_spans.Count == 0 || _spans[^1] != span))
+            if (_spans is not null && _count > start && (_spans.Count == 0 || _spans[^1] != span))
             {
                 _spans.Add(span);
             }
