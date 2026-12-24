@@ -315,6 +315,23 @@ public sealed class ReportFormattersTests
     }
 
     [Fact]
+    public void Format_WithOptions_ShouldUseTheFormattersAndItemLimit()
+    {
+        // Arrange
+        var options = new CheckOptions
+        {
+            Formatters = ReportFormatters.Empty.Add<int>(static value => $"#{value}"),
+            MaxReportedItems = 2
+        };
+
+        // Act
+        var formatted = ValueFormatter.Format(new[] { 1, 2, 3 }, options);
+
+        // Assert
+        Assert.Equal("[#1, #2, … 1 more]", formatted);
+    }
+
+    [Fact]
     public void Formatter_ForAVariantInterface_ShouldNotApplyWhenItWouldReinterpretNestedArrays()
     {
         // Arrange

@@ -90,6 +90,13 @@ public class PropertyAttribute(
     public int MaxShrinkWork { get; set; } = -1;
 
     /// <summary>
+    /// The number of items the report prints of each collection; see
+    /// <see cref="CheckOptions.MaxReportedItems"/>. Zero (the default) uses the
+    /// library default.
+    /// </summary>
+    public int MaxReportedItems { get; set; }
+
+    /// <summary>
     /// Sets <see cref="CheckOptions.CoverageConfidence"/> to <see cref="Confidence.Default"/>: an
     /// unmet <see cref="Property.Cover"/> requirement fails the test instead of printing a warning,
     /// and the property may run many more than <see cref="RunCount"/> examples to decide. A true
@@ -172,6 +179,16 @@ public class PropertyAttribute(
         if (MaxShrinkWork >= 0)
         {
             options = options with { MaxShrinkWork = MaxShrinkWork };
+        }
+
+        if (MaxReportedItems < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(MaxReportedItems), MaxReportedItems, "MaxReportedItems must be positive, or zero for the default.");
+        }
+
+        if (MaxReportedItems != 0)
+        {
+            options = options with { MaxReportedItems = MaxReportedItems };
         }
 
         if (CheckCoverage)

@@ -162,4 +162,21 @@ public sealed record CheckOptions
             field = value;
         }
     } = ReportFormatters.Empty;
+
+    /// <summary>
+    /// Gets the maximum number of items the report prints from each collection in a counterexample.
+    /// A command sequence always prints in full. The default is 100.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The value is less than or equal to zero.
+    /// </exception>
+    public int MaxReportedItems
+    {
+        get;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            field = value;
+        }
+    } = 100;
 }

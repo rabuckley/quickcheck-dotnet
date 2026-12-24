@@ -60,6 +60,7 @@ public sealed class PropertyDiscovererTests
             Seed = 9,
             MaxShrinkAttempts = 3,
             MaxShrinkWork = 4,
+            MaxReportedItems = 5,
             CheckCoverage = true,
             Generators = typeof(Samples)
         };
@@ -73,6 +74,7 @@ public sealed class PropertyDiscovererTests
         Assert.Equal(9UL, testCase.Options.Seed);
         Assert.Equal(3, testCase.Options.MaxShrinkAttempts);
         Assert.Equal(4, testCase.Options.MaxShrinkWork);
+        Assert.Equal(5, testCase.Options.MaxReportedItems);
         Assert.Equal(Confidence.Default, testCase.Options.CoverageConfidence);
         Assert.Null(testCase.Options.Replay);
         Assert.Equal(typeof(Samples), testCase.Generators);
@@ -245,6 +247,19 @@ public sealed class PropertyDiscovererTests
     }
 
     [Fact]
+    public async Task Discover_WithNegativeMaxReportedItems_ShouldReportItAtDiscovery()
+    {
+        // Arrange
+        var attribute = new PropertyAttribute { MaxReportedItems = -1 };
+
+        // Act
+        var testCase = Assert.IsType<PropertyTestCase>(await TestHost.Discover(typeof(Samples), nameof(Samples.Fine), attribute));
+
+        // Assert
+        Assert.Contains("MaxReportedItems", testCase.Error);
+    }
+
+    [Fact]
     public async Task Discover_WithOutOfRangeSettings_ShouldReportThemAtDiscovery()
     {
         // Arrange
@@ -386,6 +401,7 @@ public sealed class PropertyTestCaseSerializationTests
             MaxDiscardRatio = 3,
             MaxShrinkAttempts = 5,
             MaxShrinkWork = 6,
+            MaxReportedItems = 8,
             CoverageConfidence = new Confidence { Certainty = 1_000_000, Tolerance = 0.8 }
         };
         Assert.NotEqual(CheckOptions.Default, options);

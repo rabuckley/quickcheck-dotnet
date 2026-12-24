@@ -20,8 +20,6 @@ namespace QuickCheck;
 /// </remarks>
 public static class ValueFormatter
 {
-    private const int MaxCollectionItems = 100;
-
     /// <summary>
     /// The number of levels of nested values, such as tuples, collections and records, that print
     /// before the rest prints as <c>…</c>.
@@ -41,7 +39,8 @@ public static class ValueFormatter
 
     /// <summary>
     /// Renders <paramref name="value"/> as it appears in the report of a check with
-    /// <paramref name="options"/>, using its <see cref="CheckOptions.Formatters"/>.
+    /// <paramref name="options"/>, using its <see cref="CheckOptions.Formatters"/> and
+    /// <see cref="CheckOptions.MaxReportedItems"/>.
     /// </summary>
     /// <inheritdoc cref="Format(object?)" path="/remarks"/>
     public static string Format(object? value, CheckOptions options)
@@ -272,8 +271,8 @@ public static class ValueFormatter
         }
 
         /// <summary>
-        /// Prints one command per line, and all of them: leaving some out would hide the steps that
-        /// led to the failure.
+        /// Ignores <see cref="CheckOptions.MaxReportedItems"/>, because leaving out a command would hide
+        /// a step that led to the failure.
         /// </summary>
         private void AppendCommands(ICommandSequence sequence)
         {
@@ -357,9 +356,15 @@ public static class ValueFormatter
 
             foreach (var item in items)
             {
-                if (count == MaxCollectionItems)
+                if (count == _options.MaxReportedItems)
                 {
                     _builder.Append(", …");
+
+                    if (KnownCount(items) is { } total && total > count)
+                    {
+                        _builder.Append(' ').Append(total - count).Append(" more");
+                    }
+
                     break;
                 }
 
@@ -427,6 +432,44 @@ public static class ValueFormatter
         catch (Exception)
         {
             return "<Message threw>";
+        }
+    }
+
+    /// <summary>
+    /// Returns <see langword="null"/> for a sequence that does not store its count. It may be
+    /// infinite, so this must not enumerate it.
+    /// </summary>
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2075:MembersOnUnannotatedType",
+        Justification = "Count is looked up on a live instance's own interfaces, and a trimmed-away "
+            + "lookup yields null, which only leaves the number out of the report.")]
+    private static int? KnownCount(IEnumerable items)
+    {
+        try
+        {
+            if (items is ICollection collection)
+            {
+                return collection.Count;
+            }
+
+            // HashSet<T>, among others, implements only the generic interfaces.
+            foreach (var type in items.GetType().GetInterfaces())
+            {
+                if (type.IsGenericType
+                    && (type.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>)
+                        || type.GetGenericTypeDefinition() == typeof(ICollection<>)))
+                {
+                    return (int?)type.GetProperty(nameof(ICollection.Count))?.GetValue(items);
+                }
+            }
+
+            return null;
+        }
+        catch (Exception)
+        {
+            // A Count that throws must not lose the items already printed.
+            return null;
         }
     }
 

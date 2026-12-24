@@ -106,6 +106,7 @@ public sealed class AccountTests
 | `MaxShrinkAttempts` | 10,000    | Candidates the shrinker may try; 0 disables shrinking.                                             |
 | `MaxShrinkWork`     | 5,000,000 | Total choices shrinking may replay.                                                                |
 | `CheckCoverage`     | false     | Fails the test when a `Property.Cover` requirement is known to be missed; see [Reports](#reports). |
+| `MaxReportedItems`  | 100       | Items the report prints of each collection before it leaves out the rest.                          |
 | `Generators`        | none      | A type whose public static `Generator<T>` members supply generators by type.                       |
 | `Formatters`        | none      | A type whose public static `ReportFormatters` member chooses how arguments print; see [Reports](#reports). |
 
