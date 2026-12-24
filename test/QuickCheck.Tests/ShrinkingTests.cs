@@ -12,7 +12,6 @@ public sealed class ShrinkingTests
     public void Shrinking_WithSelectAndWhere_ShouldFindTheSmallestFailingValue()
     {
         // Arrange
-        // Even multiples of three, i.e. multiples of six.
         var generator = Generate.Between(0, 100_000)
             .Select(static x => x * 2)
             .Where(static x => x % 3 == 0);
@@ -49,8 +48,8 @@ public sealed class ShrinkingTests
     public void Shrinking_WithALongRemovableSuffix_ShouldReachTheMinimumWithinASmallAttemptBudget()
     {
         // Arrange
-        // Seed 2 starts with 256 items. Replaying a deletion pads the tail with zeros
-        // until the length itself shrinks, so deleting one at a time would exhaust the budget.
+        // Replaying a deletion pads the tail with zeros until the length itself shrinks, so
+        // deleting one item at a time would exhaust the budget.
         var generator =
             from length in Generate.Between(0, 256)
             from items in Generate.Between(0, 1000).List(length, length)
@@ -156,9 +155,7 @@ public sealed class ShrinkingTests
     public void Shrinking_WithNestedLists_ShouldMergeSiblingsToOneList()
     {
         // Arrange
-        // Seed 136 strands span deletion at [[0], [0, 0]]: removing the first
-        // list's terminator shifts every later choice one slot, which breaks
-        // the failure, so only the terminator/guard merge reaches one list.
+        // With seed 136, the shrinker cannot reach one list without merging siblings.
         var property = Property.ForAll(
             Generate.Integer<int>().List().List(),
             static outer => outer.Sum(static inner => inner.Count) < 3);
@@ -302,9 +299,6 @@ public sealed class ShrinkingTests
     public void Shrinking_WithTwoDistinctFailures_ShouldNotSlideIntoTheOtherOne()
     {
         // Arrange
-        // Large values throw one exception, small ones another; the shrinker
-        // must keep the failure it started with rather than sliding to the
-        // "simpler" small-value bug.
         var property = Property.ForAll(Generate.Between(0, 1_000_000), static x =>
         {
             if (x >= 500_000)
@@ -339,9 +333,8 @@ public sealed class ShrinkingTests
     public void Shrinking_WithAGeneratorThatThrowsOnACandidate_ShouldKeepTheCounterexample()
     {
         // Arrange
-        // Generation rarely violates the guard, but deleting the low member's span replays the
-        // high member's choice into its slot and pads the high member with 0, so shrinking
-        // routinely does.
+        // Deleting the low member's span replays the high member's choice as low and pads high with
+        // 0, which the Interval constructor refuses.
         var refusals = 0;
         var intervals = Generate.From(source =>
         {
@@ -405,7 +398,6 @@ public sealed class ShrinkingTests
     public void Shrinking_WithBuildOverRelatedMembers_ShouldMatchTheTupleLayout()
     {
         // Arrange
-        // The same members as the ForAll triple above, so the same minimum is expected.
         var generator = Generate.Build(
             Generate.Between(0, 1000),
             Generate.String(),
@@ -471,8 +463,8 @@ public sealed class ShrinkingTests
     public void Shrinking_WithALargeExampleAndASmallWorkBudget_ShouldStopEarly()
     {
         // Arrange
-        // Each candidate replays about 2,000 choices, so the 20,000-choice budget
-        // buys roughly ten of them — nowhere near the 10,000 attempts still allowed.
+        // Each candidate replays at least 2,000 choices, so the work budget runs out long before the
+        // attempt budget.
         var property = Property.ForAll(
             Generate.Integer<int>().List(minLength: 2_000, maxLength: 2_000),
             static items => items.Count < 5);
@@ -491,11 +483,10 @@ public sealed class ShrinkingTests
     public void Shrinking_WithASmallWorkBudget_ShouldChargeWhatAReplayConsumesNotWhatTheCandidateHolds()
     {
         // Arrange
-        // A replayed prefix pads out with zeros, and here zero picks the branch that draws 10,000
-        // more choices. Charging the candidate's length would let the shrinker replay that branch
-        // again and again on a budget of one choice.
-        // Counted at each body call, so the draws that rebuild the reported counterexamples after
-        // shrinking ends are not charged to the shrinker.
+        // Replay pads a short prefix with zeros, and here a zero picks the 10,000-element branch.
+        // Charging the candidate's length would let the shrinker replay that branch repeatedly.
+        // The body reads the count because rebuilding the reported counterexamples after shrinking
+        // draws more elements.
         var drawn = 0;
         var drawnBeforeLastBody = 0;
         var drawnBeforeFirstBody = -1;
@@ -528,7 +519,7 @@ public sealed class ShrinkingTests
         Assert.InRange(drawnBeforeLastBody - drawnBeforeFirstBody, 0, 10_000);
     }
 
-    /// <summary>The store commands over keys wide enough that two of them rarely agree by chance.</summary>
+    /// <summary>Draws keys from a range so wide that two commands rarely share one by chance.</summary>
     private static Generator<StoreCommand> WideKeyNext(Dictionary<int, int> model) => Generate.Frequency(
         (3, Generate.Build(Generate.Between(0, 1000), Generate.Between(0, 100), StoreCommand (key, value) => new Put(key, value))),
         (2, Generate.Between(0, 1000).Select(StoreCommand (key) => new Get(key))));
@@ -592,7 +583,6 @@ public sealed class ShrinkingTests
         Assert.Equal([new Put(0, 0), new Delete(0)], result.Minimal.Value.Commands);
     }
 
-    /// <summary>The asynchronous store commands over keys wide enough that two of them rarely agree by chance.</summary>
     private static Generator<AsyncStoreCommand> WideKeyNextAsync(Dictionary<int, int> model) => Generate.Frequency(
         (3, Generate.Build(Generate.Between(0, 1000), Generate.Between(0, 100), AsyncStoreCommand (key, value) => new AsyncCommandSequenceTests.Put(key, value))),
         (2, Generate.Between(0, 1000).Select(AsyncStoreCommand (key) => new AsyncCommandSequenceTests.Get(key))));
@@ -706,9 +696,8 @@ public sealed class ShrinkingTests
     }
 
     /// <summary>
-    /// Fails below 50 at one site and above 100 at another, with the same exception type at both.
-    /// Most seeds find the upper failure first; a key that told the two sites apart shrinks it to
-    /// 101, while an exception-type-only key crosses to the lower site and ends at 0.
+    /// The properties over this input throw the same exception type below 50 and above 100, from
+    /// different lines. A shrinker that confused the two would end at 0 instead of 101.
     /// </summary>
     private static readonly Generator<int> TwoSiteInput = Generate.Between(0, 1000);
 
@@ -822,7 +811,6 @@ public sealed class ShrinkingTests
         Assert.Equal([new LargeKey(101)], result.Minimal.Value.Commands);
     }
 
-    /// <summary>Fails before returning a task, so the failure frame is the plain interface call the loop makes.</summary>
     private sealed record SmallKeyAsync(int Key) : AsyncStoreCommand
     {
         public Dictionary<int, int> Update(Dictionary<int, int> model) => model;
@@ -860,6 +848,224 @@ public sealed class ShrinkingTests
         // Assert
         Assert.True(result.IsFalsified);
         Assert.Equal([new LargeKeyAsync(101)], result.Minimal.Value.Commands);
+    }
+
+    // The commands inherit Run so that their failures share a frame and a line, as they do when
+    // optimised commands tail-call a shared helper.
+    private abstract record SharedRun(int Key, int Limit) : StoreCommand
+    {
+        public Dictionary<int, int> Update(Dictionary<int, int> model) => model;
+
+        public void Run(Dictionary<int, int> model, Store store) => ThrowIfAbove(Key, Limit);
+    }
+
+    private sealed record LowLimit(int Key) : SharedRun(Key, 0);
+
+    private sealed record HighLimit(int Key) : SharedRun(Key, 100);
+
+    private abstract record SharedRunAsync(int Key, int Limit) : AsyncStoreCommand
+    {
+        public Dictionary<int, int> Update(Dictionary<int, int> model) => model;
+
+        public async Task RunAsync(Dictionary<int, int> model, AsyncCommandSequenceTests.AsyncStore store)
+        {
+            await Task.Yield();
+            ThrowIfAbove(Key, Limit);
+        }
+    }
+
+    private sealed record LowLimitAsync(int Key) : SharedRunAsync(Key, 0);
+
+    private sealed record HighLimitAsync(int Key) : SharedRunAsync(Key, 100);
+
+    private static void ThrowIfAbove(int key, int limit)
+    {
+        if (key > limit)
+        {
+            throw new InvalidOperationException("above the limit");
+        }
+    }
+
+    private static bool Fails(StoreCommand command) => command is SharedRun shared && shared.Key > shared.Limit;
+
+    private static bool Fails(AsyncStoreCommand command) =>
+        command is SharedRunAsync shared && shared.Key > shared.Limit;
+
+    private static Generator<CommandSequence<Dictionary<int, int>, Store>> LimitSequences() =>
+        Generate.CommandSequence(() => new Dictionary<int, int>(), _ => Generate.Frequency(
+            (1, Generate.Between(0, 1000).Select(StoreCommand (key) => new LowLimit(key))),
+            (1, Generate.Between(0, 1000).Select(StoreCommand (key) => new HighLimit(key)))));
+
+    private static Generator<AsyncCommandSequence<Dictionary<int, int>, AsyncCommandSequenceTests.AsyncStore>> AsyncLimitSequences() =>
+        Generate.AsyncCommandSequence(() => new Dictionary<int, int>(), _ => Generate.Frequency(
+            (1, Generate.Between(0, 1000).Select(AsyncStoreCommand (key) => new LowLimitAsync(key))),
+            (1, Generate.Between(0, 1000).Select(AsyncStoreCommand (key) => new HighLimitAsync(key)))));
+
+    [Fact]
+    public void Shrinking_WithTwoCommandsThatFailAtTheSameLine_ShouldNotSwapOneForTheOther()
+    {
+        // Arrange
+        var property = Property.ForAll(LimitSequences(), sequence => sequence.Run(new Store()));
+
+        // Act
+        var result = property.Check(Seeded);
+
+        // Assert
+        Assert.True(result.IsFalsified);
+        Assert.IsType<HighLimit>(result.Original.Value.Commands.First(Fails));
+        Assert.Equal([new HighLimit(101)], result.Minimal.Value.Commands);
+    }
+
+    [Fact]
+    public async Task Shrinking_WithTwoAsynchronousCommandsThatFailAtTheSameLine_ShouldNotSwapOneForTheOther()
+    {
+        // Arrange
+        var property = Property.ForAll(AsyncLimitSequences(), sequence => sequence.RunAsync(new AsyncCommandSequenceTests.AsyncStore()));
+
+        // Act
+        var result = await property.CheckAsync(Seeded);
+
+        // Assert
+        Assert.True(result.IsFalsified);
+        Assert.IsType<HighLimitAsync>(result.Original.Value.Commands.First(Fails));
+        Assert.Equal([new HighLimitAsync(101)], result.Minimal.Value.Commands);
+    }
+
+    private sealed record Batch(CommandSequence<Dictionary<int, int>, Store> Inner) : StoreCommand
+    {
+        public Dictionary<int, int> Update(Dictionary<int, int> model) => model;
+
+        public void Run(Dictionary<int, int> model, Store store) => Inner.Run(store);
+    }
+
+    private sealed record BatchAsync(
+        AsyncCommandSequence<Dictionary<int, int>, AsyncCommandSequenceTests.AsyncStore> Inner) : AsyncStoreCommand
+    {
+        public Dictionary<int, int> Update(Dictionary<int, int> model) => model;
+
+        public Task RunAsync(Dictionary<int, int> model, AsyncCommandSequenceTests.AsyncStore store) =>
+            Inner.RunAsync(store);
+    }
+
+    [Fact]
+    public void Shrinking_WithTwoNestedCommandsThatFailAtTheSameLine_ShouldNotSwapOneForTheOther()
+    {
+        // Arrange
+        var generator = Generate.CommandSequence(
+            () => new Dictionary<int, int>(),
+            _ => LimitSequences().Select(StoreCommand (inner) => new Batch(inner)));
+        var property = Property.ForAll(generator, sequence => sequence.Run(new Store()));
+
+        // Act
+        var result = property.Check(Seeded with { Seed = 3 });
+
+        // Assert
+        Assert.True(result.IsFalsified);
+        Assert.IsType<HighLimit>(InnerCommands(result.Original.Value).First(Fails));
+        Assert.Equal([new HighLimit(101)], InnerCommands(result.Minimal.Value));
+
+        static IEnumerable<StoreCommand> InnerCommands(CommandSequence<Dictionary<int, int>, Store> outer) =>
+            outer.Commands.Cast<Batch>().SelectMany(batch => batch.Inner.Commands);
+    }
+
+    [Fact]
+    public async Task Shrinking_WithTwoNestedAsynchronousCommandsThatFailAtTheSameLine_ShouldNotSwapOneForTheOther()
+    {
+        // Arrange
+        var generator = Generate.AsyncCommandSequence(
+            () => new Dictionary<int, int>(),
+            _ => AsyncLimitSequences().Select(AsyncStoreCommand (inner) => new BatchAsync(inner)));
+        var property = Property.ForAll(generator, sequence => sequence.RunAsync(new AsyncCommandSequenceTests.AsyncStore()));
+
+        // Act
+        var result = await property.CheckAsync(Seeded with { Seed = 3 });
+
+        // Assert
+        Assert.True(result.IsFalsified);
+        Assert.IsType<HighLimitAsync>(InnerCommands(result.Original.Value).First(Fails));
+        Assert.Equal([new HighLimitAsync(101)], InnerCommands(result.Minimal.Value));
+
+        static IEnumerable<AsyncStoreCommand> InnerCommands(
+            AsyncCommandSequence<Dictionary<int, int>, AsyncCommandSequenceTests.AsyncStore> outer) =>
+            outer.Commands.Cast<BatchAsync>().SelectMany(batch => batch.Inner.Commands);
+    }
+
+    private abstract record SharedRunReusingException(int Key, int Limit) : StoreCommand
+    {
+        private static readonly InvalidOperationException AboveTheLimit = new("above the limit");
+
+        public Dictionary<int, int> Update(Dictionary<int, int> model) => model;
+
+        public void Run(Dictionary<int, int> model, Store store)
+        {
+            if (Key > Limit)
+            {
+                throw AboveTheLimit;
+            }
+        }
+    }
+
+    private sealed record LowLimitReusingException(int Key) : SharedRunReusingException(Key, 0);
+
+    private sealed record HighLimitReusingException(int Key) : SharedRunReusingException(Key, 100);
+
+    [Fact]
+    public void Shrinking_WithTwoCommandsThatThrowTheSameExceptionInstance_ShouldNotSwapOneForTheOther()
+    {
+        // Arrange
+        var generator = Generate.CommandSequence(() => new Dictionary<int, int>(), _ => Generate.Frequency(
+            (1, Generate.Between(0, 1000).Select(StoreCommand (key) => new LowLimitReusingException(key))),
+            (1, Generate.Between(0, 1000).Select(StoreCommand (key) => new HighLimitReusingException(key)))));
+        var property = Property.ForAll(generator, sequence => sequence.Run(new Store()));
+
+        // Act
+        var result = property.Check(Seeded);
+
+        // Assert
+        Assert.True(result.IsFalsified);
+        Assert.IsType<HighLimitReusingException>(result.Original.Value.Commands.First(Fails));
+        Assert.Equal([new HighLimitReusingException(101)], result.Minimal.Value.Commands);
+
+        static bool Fails(StoreCommand command) =>
+            command is SharedRunReusingException shared && shared.Key > shared.Limit;
+    }
+
+    private sealed record Throwing(Exception Exception) : StoreCommand
+    {
+        public Dictionary<int, int> Update(Dictionary<int, int> model) => model;
+
+        public void Run(Dictionary<int, int> model, Store store) => throw Exception;
+    }
+
+    [Fact]
+    public void Shrinking_WhenACommandThrowsTheExceptionInstanceThePropertyBodyThrew_ShouldFindTheSmallestFailingValue()
+    {
+        // Arrange
+        var exception = new InvalidOperationException("shared");
+        var sequence = Generate
+            .CommandSequence(() => new Dictionary<int, int>(), _ => Generate.Constant<StoreCommand>(new Throwing(exception)))
+            .Sample()
+            .First(static sequence => sequence.Commands.Count > 0);
+        var property = Property.ForAll(Generate.Between(0, 1000), x =>
+        {
+            if (x > 100)
+            {
+                throw exception;
+            }
+
+            if (x > 0)
+            {
+                sequence.Run(new Store());
+            }
+        });
+
+        // Act
+        var result = property.Check(Seeded);
+
+        // Assert
+        Assert.True(result.IsFalsified);
+        Assert.True(result.Original.Value > 101);
+        Assert.Equal(101, result.Minimal.Value);
     }
 
     [Fact]

@@ -30,11 +30,10 @@ public static class Property
     }
 
     /// <summary>
-    /// The statistics scope for the example the runner is currently executing the body on, or
-    /// <see langword="null"/> outside a body. The runner sets it around the body call, and the
-    /// execution context carries it into awaited continuations and parallel work the body starts.
+    /// The scope of the example whose body is running, or <see langword="null"/> outside a body.
+    /// Awaited continuations and parallel work that the body starts see the same scope.
     /// </summary>
-    internal static readonly AsyncLocal<StatisticsScope?> CurrentStatistics = new();
+    internal static readonly AsyncLocal<ExampleScope?> CurrentExample = new();
 
     /// <summary>
     /// Counts the current example under <paramref name="label"/> when <paramref name="condition"/>
@@ -167,7 +166,7 @@ public static class Property
     }
 
     private static ExampleStatistics Current(string method) =>
-        CurrentStatistics.Value?.GetOrCreate()
+        CurrentExample.Value?.GetOrCreateStatistics()
         ?? throw new InvalidOperationException($"Property.{method} was called outside a property body.");
 
     /// <summary>

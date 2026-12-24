@@ -4,12 +4,10 @@ namespace QuickCheck.Running;
 
 /// <summary>
 /// Minimises a failing example by editing its choice sequence and replaying
-/// it, keeping any candidate that fails the same way (the same
-/// <see cref="FailureKey"/>: the same exception type from the same user
-/// frame, or returning <see langword="false"/> again) and is simpler in
-/// shortlex order (fewer choices, or equal length and lexicographically
-/// smaller values). That order strictly decreases with every accepted
-/// candidate, which guarantees termination.
+/// it. It accepts only candidates that fail with the same
+/// <see cref="FailureKey"/> and are simpler in shortlex order (fewer choices,
+/// or equal length and lexicographically smaller values), so shrinking
+/// terminates.
 /// </summary>
 internal sealed class Shrinker<T>
 {
@@ -63,8 +61,8 @@ internal sealed class Shrinker<T>
     }
 
     /// <summary>
-    /// Tries removing each structural span outright — a list element, a
-    /// rejected filter attempt, a whole subtree.
+    /// Tries deleting each span, such as a list element, a rejected filter
+    /// attempt or a whole subtree.
     /// </summary>
     private async ValueTask<bool> DeleteSpansAsync()
     {
@@ -78,9 +76,8 @@ internal sealed class Shrinker<T>
                 break;
             }
 
-            // After a successful deletion, double the number of adjacent draws we try
-            // together. Each replay can rebuild the entire collection, even when only
-            // one element changes, because a short prefix is padded with zeros.
+            // Doubling the batch after each success saves replays. Each one can rebuild the
+            // whole collection, because a short prefix is padded with zeros.
             var first = i;
             while (first > 0 && i - first + 1 < batchSize && _best.Spans[first - 1].End == _best.Spans[first].Start)
             {
@@ -120,11 +117,11 @@ internal sealed class Shrinker<T>
     }
 
     /// <summary>
-    /// Tries merging adjacent sibling collections: a collection drawn with
-    /// optional elements ends with a terminator choice and its next sibling
-    /// opens with a continue flag; deleting the pair splices the sibling's
-    /// elements onto the first collection with every element choice preserved,
-    /// for failures that depend on a total across siblings.
+    /// Tries merging adjacent sibling collections, for failures that depend on
+    /// a total across siblings. A collection drawn with optional elements ends
+    /// with a terminator choice, and its next sibling opens with a continue
+    /// flag. Deleting both moves the sibling's elements into the first
+    /// collection and keeps their choices.
     /// </summary>
     private async ValueTask<bool> MergeSiblingCollectionsAsync()
     {
@@ -208,8 +205,8 @@ internal sealed class Shrinker<T>
     }
 
     /// <summary>
-    /// Shrinks every group of choices sharing the same value in lockstep, for
-    /// failures that depend on values being equal (a duplicate in a list).
+    /// Shrinks each group of equal choices together, for failures that depend
+    /// on values being equal, such as a duplicate in a list.
     /// </summary>
     private async ValueTask<bool> MinimiseDuplicatesAsync()
     {
@@ -235,9 +232,8 @@ internal sealed class Shrinker<T>
                 break;
             }
 
-            // Replay can shorten or restructure the sequence, invalidating later groups.
-            // In-range groups can still be tried: TryAcceptAsync requires a simpler example
-            // with the same failure.
+            // An accepted replay can restructure the sequence, so a later group may no longer hold
+            // equal choices. Trying it is still safe because TryAcceptAsync checks the result.
             if (indices.Any(index => index >= _best.Choices.Count))
             {
                 continue;
@@ -311,8 +307,7 @@ internal sealed class Shrinker<T>
                 }
 
                 // Try moving everything, then halve until a transfer reproduces.
-                // Whatever is accepted leaves the pair to be revisited by the
-                // next pass, which moves more of what is left.
+                // The next pass revisits the pair and moves more of what is left.
                 var maxTransfer = Math.Min(first.Value, second.Max - second.Value);
 
                 if (await TryTransferAsync(i, j, maxTransfer).ConfigureAwait(false))
@@ -357,8 +352,8 @@ internal sealed class Shrinker<T>
 
     /// <summary>
     /// Shrinks each choice towards zero individually: a binary search, then a
-    /// short linear scan for predicates the binary search cannot see through
-    /// (such as a filter that only accepts every third value).
+    /// short linear scan for predicates that are not monotone, such as a filter
+    /// that accepts only every third value.
     /// </summary>
     private async ValueTask<bool> MinimiseChoicesAsync()
     {
@@ -411,7 +406,7 @@ internal sealed class Shrinker<T>
             if (await TryReplaceAsync(index, mid).ConfigureAwait(false))
             {
                 improved = true;
-                // The accepted replay may have restructured the sequence;
+                // The accepted replay may have restructured the sequence, so
                 // continue from the value now at this position.
                 high = index < _best.Choices.Count ? _best.Choices[index].Value : 0;
 
@@ -470,10 +465,9 @@ internal sealed class Shrinker<T>
     }
 
     /// <summary>
-    /// A lowered choice may be a length: the surplus elements then follow it
-    /// as a chain of adjacent spans, and the example only stays failing if the
-    /// right ones are removed. Tries dropping the first <paramref name="delta"/>
-    /// spans of each such chain.
+    /// Treats the lowered choice as a length, whose surplus elements follow it
+    /// as a chain of adjacent spans. Tries deleting the first
+    /// <paramref name="delta"/> spans of each such chain.
     /// </summary>
     private async ValueTask<bool> TryReplaceAsLengthAsync(int index, List<Choice> replaced, ulong delta)
     {
@@ -515,8 +509,8 @@ internal sealed class Shrinker<T>
     }
 
     /// <summary>
-    /// For each span starting at <paramref name="start"/> (innermost first),
-    /// the run of spans that follow it back-to-back.
+    /// Yields a chain for each span that starts at <paramref name="start"/>,
+    /// innermost first. A chain is the span and the adjacent spans after it.
     /// </summary>
     private IEnumerable<List<ChoiceSpan>> AdjacentSpanChains(int start)
     {
@@ -570,10 +564,8 @@ internal sealed class Shrinker<T>
 
         _budget.Charge(run.Choices.Count);
 
-        // An edited choice sequence can describe a value the generator refuses to build, such as
-        // members that a constructor guard relates; that GenerationFailed run is not a failure, so
-        // the candidate is rejected and the best so far still stands. Only an unedited sequence
-        // reports a throwing generator, from PropertyRunner.
+        // An edited choice sequence can describe a value the generator refuses to build, so reject a
+        // GenerationFailed run instead of reporting it.
         if (run is not ExampleRun<T>.Failed failure
             || failure.Key != _key
             || !IsSimpler(failure.Choices, _best.Choices))

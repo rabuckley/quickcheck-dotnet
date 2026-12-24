@@ -1,24 +1,8 @@
 namespace QuickCheck.Running;
 
 /// <summary>
-/// Each body needs a distinct scope even if it reports nothing. Flow the scope before invoking
-/// the body so continuations and parallel workers share the same sink, including when several
-/// workers report the first statistic at once.
-/// </summary>
-internal sealed class StatisticsScope
-{
-    private ExampleStatistics? _statistics;
-
-    public ExampleStatistics? Recorded => _statistics;
-
-    public ExampleStatistics GetOrCreate() => LazyInitializer.EnsureInitialized(ref _statistics);
-}
-
-/// <summary>
-/// The sink for the labels, collected values and coverage requirements one example reports through
-/// <see cref="Property.Classify"/>, <see cref="Property.Collect"/> and <see cref="Property.Cover"/>.
-/// A body may report from several threads at once (a <c>Parallel.For</c> inside the body reaches
-/// the same sink through the flowed execution context), so every update takes the lock.
+/// Collects the labels, values and coverage requirements that one example reports. Every update
+/// takes the lock because a body can report from several threads at once.
 /// </summary>
 internal sealed class ExampleStatistics
 {
@@ -30,7 +14,6 @@ internal sealed class ExampleStatistics
     /// <summary>Each label the example registered, and whether the example hit it.</summary>
     public IReadOnlyDictionary<string, bool> Labels => _labels;
 
-    /// <summary>Each (table, value) pair the example collected.</summary>
     public IReadOnlyCollection<(string Name, string Value)> Collected => _collected;
 
     /// <summary>The largest minimum percentage required for each covered label.</summary>

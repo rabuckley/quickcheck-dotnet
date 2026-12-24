@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using QuickCheck.Running;
 
 namespace QuickCheck;
 
@@ -40,24 +41,36 @@ public sealed class CommandSequence<TModel, TSystem>
     /// <see cref="ICommand{TModel, TSystem}.Run"/> is called with the model state before the
     /// command, then <see cref="IModelCommand{TModel}.Update"/> advances the model, then
     /// <paramref name="invariant"/> sees the state after it. An exception from a command or the
-    /// invariant propagates, which is how a failure is reported.
+    /// invariant stops the sequence and propagates.
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="system"/> is <see langword="null"/>.</exception>
-    // NoOptimization keeps the JIT from inlining a command or the invariant into this loop, which
-    // would remove the frame FailureKey uses to tell one failure site from another.
+    // NoOptimization stops the JIT from inlining a command or the invariant into this loop. Inlining
+    // would remove the frame that FailureKey uses to tell failure sites apart.
     [MethodImpl(MethodImplOptions.NoOptimization)]
     public TModel Run(TSystem system, Action<TModel, TSystem>? invariant = null)
     {
         ArgumentNullException.ThrowIfNull(system);
 
         var model = _initialModel();
-        invariant?.Invoke(model, system);
+        object? step = invariant;
 
-        foreach (var command in Commands)
+        try
         {
-            command.Run(model, system);
-            model = command.Update(model);
             invariant?.Invoke(model, system);
+
+            foreach (var command in Commands)
+            {
+                step = command;
+                command.Run(model, system);
+                model = command.Update(model);
+
+                step = invariant;
+                invariant?.Invoke(model, system);
+            }
+        }
+        catch (Exception exception) when (FailingStep.Record(exception, step))
+        {
+            throw;
         }
 
         return model;

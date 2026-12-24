@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using QuickCheck.Running;
 
 namespace QuickCheck;
 
@@ -75,29 +76,40 @@ public sealed class AsyncCommandSequence<TModel, TSystem>
     private async Task<TModel> RunCoreAsync(TSystem system, Func<TModel, TSystem, Task>? invariant)
     {
         var model = _initialModel();
+        object? step = invariant;
 
-        if (invariant is not null)
+        try
         {
-            await Check(invariant, model, system).ConfigureAwait(false);
-        }
-
-        foreach (var command in Commands)
-        {
-            await Run(command, model, system).ConfigureAwait(false);
-            model = command.Update(model);
-
             if (invariant is not null)
             {
                 await Check(invariant, model, system).ConfigureAwait(false);
             }
+
+            foreach (var command in Commands)
+            {
+                step = command;
+                await Run(command, model, system).ConfigureAwait(false);
+                model = command.Update(model);
+
+                step = invariant;
+
+                if (invariant is not null)
+                {
+                    await Check(invariant, model, system).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (Exception exception) when (FailingStep.Record(exception, step))
+        {
+            throw;
         }
 
         return model;
     }
 
-    // Preserve user frames for FailureKey when a command or invariant throws synchronously.
-    // NoOptimization must be on these adapters: on an async method it applies to the stub,
-    // not the MoveNext method that calls user code.
+    // These adapters stop the JIT from inlining a command or invariant that throws synchronously,
+    // which would remove the frame FailureKey needs. NoOptimization on RunCoreAsync would not reach
+    // the compiler-generated MoveNext method that calls them.
     [MethodImpl(MethodImplOptions.NoOptimization)]
     private static Task Run(IAsyncCommand<TModel, TSystem> command, TModel model, TSystem system) =>
         command.RunAsync(model, system);

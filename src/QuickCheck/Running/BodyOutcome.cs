@@ -18,5 +18,7 @@ internal abstract record BodyOutcome
     public sealed record Failed : BodyOutcome
     {
         public required Exception? Exception { get; init; }
+
+        public required Type? Step { get; init; }
     }
 }
