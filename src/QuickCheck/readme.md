@@ -174,18 +174,35 @@ public readonly record struct Money(decimal Amount) : IArbitrary<Money>
 
 ### Recursive types
 
-A generator that refers to itself needs `Generate.Deferred`, which takes a factory and only calls it on the first draw, so a generator method can call itself without recursing forever at construction. Weight the base case so that generation terminates:
+`Generate.Recursive` builds a generator for a type that contains itself. Give it a generator for the base case and a function that wraps one more level around an inner generator:
 
 ```csharp
 abstract record Expression;
 sealed record Literal(int Value) : Expression;
 sealed record Add(Expression Left, Expression Right) : Expression;
 
-static Generator<Expression> Expressions() => Generate.Frequency(
+var expressions = Generate.Recursive(
+    Generate.Integer<int>().Select(Expression (value) => new Literal(value)),
+    inner => Generate.Build(inner, inner, Expression (left, right) => new Add(left, right)));
+```
+
+Values nest at most five levels deep unless you pass `maxDepth`, and they shrink towards the base case.
+
+For types that refer to each other, use `Generate.Deferred`. It takes a factory and only calls it on the first draw, so generator methods can call each other without recursing forever at construction:
+
+```csharp
+sealed record Print(Expression Value);
+sealed record Block(Print[] Body, Expression Result) : Expression;
+
+static Generator<Expression> Blocks() => Generate.Frequency(
     (3, Generate.Integer<int>().Select(Expression (value) => new Literal(value))),
     (1, Generate.Deferred(() => Generate.Build(
-            Expressions(), Expressions(), Expression (left, right) => new Add(left, right)))));
+        Prints().Array(maxLength: 3), Blocks(), Expression (body, result) => new Block(body, result)))));
+
+static Generator<Print> Prints() => Blocks().Select(value => new Print(value));
 ```
+
+`Deferred` does not limit the depth itself, so weight the base case to make generation terminate, and list it first because shrinking moves towards the first generator. An example that nests more than 1,000 draws is discarded. One level of a recursive type usually takes several draws.
 
 ### Unicode text
 

@@ -162,10 +162,16 @@ public sealed class ReadmeTests
         (1, Generate.Elements(model.Open.AsEnumerable().Reverse().DefaultIfEmpty(-1))
             .Select(ICommand<Handles, Files> (id) => new Write(id))));
 
-    private static Generator<Expression> Expressions() => Generate.Frequency(
+    private sealed record Print(Expression Value);
+
+    private sealed record Block(Print[] Body, Expression Result) : Expression;
+
+    private static Generator<Expression> Blocks() => Generate.Frequency(
         (3, Generate.Integer<int>().Select(Expression (value) => new Literal(value))),
         (1, Generate.Deferred(() => Generate.Build(
-            Expressions(), Expressions(), Expression (left, right) => new Add(left, right)))));
+            Prints().Array(maxLength: 3), Blocks(), Expression (body, result) => new Block(body, result)))));
+
+    private static Generator<Print> Prints() => Blocks().Select(value => new Print(value));
 
     [Fact]
     public void ReadmeSample_WithReverseTwice_ShouldBeTheIdentity()
@@ -322,9 +328,31 @@ public sealed class ReadmeTests
     }
 
     [Fact]
-    public void ReadmeSample_WithDeferredRecursiveGenerator_ShouldTerminate()
+    public void ReadmeSample_WithMutuallyRecursiveGenerators_ShouldTerminate()
     {
         // Arrange
+        var property = Property.ForAll(Blocks(), expression =>
+        {
+            Property.Classify(expression is Block { Body.Length: > 0 }, "block");
+            return true;
+        });
+
+        // Act
+        var result = property.Check(new CheckOptions { Seed = 1 });
+
+        // Assert
+        result.ThrowIfFailed();
+        Assert.True(result.Statistics.Labels["block"] > 0);
+    }
+
+    [Fact]
+    public void ReadmeSample_WithRecursiveGenerator_ShouldTerminate()
+    {
+        // Arrange
+        var expressions = Generate.Recursive(
+            Generate.Integer<int>().Select(Expression (value) => new Literal(value)),
+            inner => Generate.Build(inner, inner, Expression (left, right) => new Add(left, right)));
+
         static int Evaluate(Expression expression) => expression switch
         {
             Literal literal => literal.Value,
@@ -332,7 +360,7 @@ public sealed class ReadmeTests
             _ => throw new UnreachableException(),
         };
 
-        var property = Property.ForAll(Expressions(), expression =>
+        var property = Property.ForAll(expressions, expression =>
         {
             Property.Classify(expression is Add, "add");
             return Evaluate(expression) == Evaluate(expression);

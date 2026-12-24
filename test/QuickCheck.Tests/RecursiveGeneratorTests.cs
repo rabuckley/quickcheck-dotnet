@@ -23,6 +23,60 @@ public sealed class RecursiveGeneratorTests
         (1, Generate.Deferred(() => Pair(BranchFirstTrees()))),
         (3, Leaves));
 
+    private static int Depth(Tree tree) => tree is Branch branch
+        ? 1 + branch.Children.Select(Depth).DefaultIfEmpty().Max()
+        : 0;
+
+    private static int Branches(Tree tree) => tree is Branch branch
+        ? 1 + branch.Children.Sum(Branches)
+        : 0;
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void Recursive_WithMaxDepth_ShouldReachButNotExceedIt(int maxDepth)
+    {
+        // Arrange
+        var trees = Generate.Recursive(Leaves, static inner => inner.List().Select(Tree (list) => new Branch(list)), maxDepth);
+
+        // Act
+        var samples = trees.Sample(count: 1000, seed: 1);
+
+        // Assert
+        Assert.Equal(maxDepth, samples.Max(Depth));
+        Assert.Contains(samples, static tree => tree is Leaf);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void Recursive_WhenThePropertyFails_ShouldShrinkToTheFewestBranches(int branches)
+    {
+        // Arrange
+        var property = Property.ForAll(Generate.Recursive(Leaves, Pair), tree => Branches(tree) < branches);
+
+        for (var seed = 0UL; seed < 20; seed++)
+        {
+            // Act
+            var result = property.Check(new CheckOptions { Seed = seed, RunCount = 1000 });
+
+            // Assert
+            Assert.Equal(PropertyOutcome.Falsified, result.Outcome);
+            Assert.Equal(branches, Branches(result.Minimal!.Value));
+        }
+    }
+
+    [Fact]
+    public void Recursive_WithInvalidArguments_ShouldThrow()
+    {
+        Assert.Throws<ArgumentNullException>(() => Generate.Recursive(null!, static (Generator<Tree> inner) => inner));
+        Assert.Throws<ArgumentNullException>(() => Generate.Recursive(Leaves, null!));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Generate.Recursive(Leaves, Pair, maxDepth: -1));
+        Assert.Throws<InvalidOperationException>(() => Generate.Recursive(Leaves, static _ => null!));
+    }
+
     [Fact]
     public void Deferred_WhenSomeExamplesNeverTerminate_ShouldDiscardThem() => OnADefaultSizedStack(() =>
     {

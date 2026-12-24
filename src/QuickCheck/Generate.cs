@@ -59,7 +59,8 @@ public static partial class Generate
 
     /// <summary>
     /// Creates a generator that defers construction of the underlying generator until it is first
-    /// used, which allows a recursive generator to refer to itself.
+    /// used, which allows a recursive generator to refer to itself. Prefer
+    /// <see cref="Recursive{T}"/> for a type that refers only to itself.
     /// </summary>
     /// <typeparam name="T">The type of value to generate.</typeparam>
     /// <param name="factory">The function that creates the underlying generator.</param>
@@ -74,6 +75,56 @@ public static partial class Generate
     {
         ArgumentNullException.ThrowIfNull(factory);
         return new DeferredGenerator<T>(factory);
+    }
+
+    /// <summary>
+    /// Creates a generator for a recursive type, such as a tree, that nests at most
+    /// <paramref name="maxDepth"/> levels.
+    /// </summary>
+    /// <typeparam name="T">The type of value to generate.</typeparam>
+    /// <param name="baseCase">The generator for values that do not recurse.</param>
+    /// <param name="recurse">
+    /// The function that adds one level of nesting around the values of the generator it receives.
+    /// </param>
+    /// <param name="maxDepth">
+    /// The maximum number of levels around a base case. 0 produces only base cases.
+    /// </param>
+    /// <returns>
+    /// A generator that produces base cases more often than nested values, and shrinks towards
+    /// <paramref name="baseCase"/>.
+    /// </returns>
+    /// <example>
+    /// <code>
+    /// Generate.Recursive(
+    ///     Generate.Int32().Select(Tree (value) => new Leaf(value)),
+    ///     inner => inner.List().Select(Tree (children) => new Branch(children)))
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="baseCase"/> or <paramref name="recurse"/> is <see langword="null"/>.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxDepth"/> is negative.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="recurse"/> returned <see langword="null"/>.</exception>
+    public static Generator<T> Recursive<T>(
+        Generator<T> baseCase, Func<Generator<T>, Generator<T>> recurse, int maxDepth = 5)
+    {
+        ArgumentNullException.ThrowIfNull(baseCase);
+        ArgumentNullException.ThrowIfNull(recurse);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxDepth);
+
+        var generator = baseCase;
+
+        for (var depth = 0; depth < maxDepth; depth++)
+        {
+            var nested = recurse(generator)
+                ?? throw new InvalidOperationException("The recursive generator function returned null.");
+
+            // With even weights and a maxDepth of 10, a type with list children often exceeds the
+            // choice limit, which discards the example.
+            generator = Frequency((3, baseCase), (1, nested));
+        }
+
+        return generator;
     }
 
     /// <summary>
