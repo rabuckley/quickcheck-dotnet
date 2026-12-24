@@ -54,7 +54,7 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
         }
         catch (PropertyDefinitionException exception)
         {
-            // Already names the method.
+            // The message already names the method.
             error = exception.Message;
         }
         catch (Exception exception) when (exception is ArgumentOutOfRangeException or FormatException)

@@ -6,16 +6,8 @@ using System.Runtime.ExceptionServices;
 
 namespace QuickCheck.Xunit;
 
-/// <summary>
-/// A validated <see cref="PropertyAttribute"/> method together with the
-/// generator for its argument list and any <see cref="ExampleAttribute"/>
-/// pins, ready to be turned into an <see cref="AsyncProperty{T}"/> over an
-/// instance of the test class.
-/// </summary>
-/// <remarks>
-/// Hidden from stack traces so that the frames between the test method and the core's body adapter
-/// neither clutter the trace xUnit prints nor count as the frame a failure came through.
-/// </remarks>
+// Hidden so that its frames neither clutter the trace xUnit prints nor count as the frame a failure
+// came through.
 [StackTraceHidden]
 internal sealed class PropertyMethod
 {
@@ -57,10 +49,6 @@ internal sealed class PropertyMethod
         }
     }
 
-    /// <summary>
-    /// How a property method is named at the head of every message about it,
-    /// so a failure at discovery says which method it is about.
-    /// </summary>
     public static string Describe(MethodInfo method) =>
         $"[Property] method {method.DeclaringType!.Name}.{method.Name}";
 

@@ -6,31 +6,13 @@ using System.Text;
 
 namespace QuickCheck.Xunit;
 
-/// <summary>
-/// Finds or derives a generator for each parameter of a property method.
-/// </summary>
-/// <remarks>
-/// A parameter's generator comes from the first of: its
-/// <see cref="GeneratorAttribute"/>; a public static <c>Generator&lt;T&gt;</c>
-/// member of the <see cref="PropertyAttribute.Generators"/> type; the type's
-/// <see cref="IArbitrary{TSelf}"/>; a built-in generator; or, for a type with
-/// one public constructor, a generator derived from its parameters by the same
-/// rules. Nullable annotations add <see langword="null"/> examples on top of
-/// whatever the type resolves to, unless the generator was named explicitly.
-/// Recursion through a type is unrolled to <see cref="MaxRecursionDepth"/>
-/// levels, ending at <see langword="null"/> or an empty collection. A name may
-/// resolve to a non-public member; matching by type considers only public ones,
-/// so a registry can compose its entries from private helpers.
-/// </remarks>
 internal sealed class GeneratorResolver
 {
     internal const int MaxRecursionDepth = 4;
 
-    // A member asked for by name may be private: naming a helper on your own test
-    // class is normal. A member found by type may not, or a registry could not keep
-    // private helpers without making every parameter of that type ambiguous.
     private const BindingFlags MembersByName = BindingFlags.Public | BindingFlags.NonPublic;
 
+    // Public only, so that a registry's private helpers do not make their type ambiguous.
     private const BindingFlags MembersByType = BindingFlags.Public;
 
     private static readonly HashSet<Type> ListTypes =
@@ -85,12 +67,6 @@ internal sealed class GeneratorResolver
         }
     }
 
-    /// <summary>
-    /// The generator for one parameter, whether it is a parameter of the
-    /// property method or of a constructor a generator is being derived from.
-    /// A named generator is taken as given: it short-circuits both the
-    /// nullability annotations and the recursion guard.
-    /// </summary>
     private object ForParameterCore(ParameterInfo parameter, ParameterNullability? declaringType = null) =>
         parameter.GetCustomAttribute<GeneratorAttribute>() is { } named
             ? Named(named, parameter.ParameterType)
@@ -395,9 +371,9 @@ internal sealed class GeneratorResolver
         }
     }
 
-    // Node<T> can refer to Node<T[]> and never repeat a closed type. Count the
-    // generic definition too, except when peeling off a finite layer of an input
-    // such as Box<Box<int>> to reach the Box<int> already inside it.
+    // Node<T> can contain Node<T[]>, which never repeats a closed type, so this counts the generic
+    // definition too. It leaves out an ancestor that has the type among its arguments, as
+    // Box<Box<int>> has Box<int>, because that nesting is finite.
     private int Depth(Type type) => _ancestors.Count(ancestor =>
         ancestor == type
         || (type.IsGenericType && ancestor.IsGenericType

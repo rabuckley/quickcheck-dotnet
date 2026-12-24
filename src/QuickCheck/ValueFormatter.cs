@@ -30,7 +30,7 @@ public static class ValueFormatter
     /// Renders <paramref name="value"/> as it appears in failure reports.
     /// </summary>
     /// <remarks>
-    /// The output is for people reading a report, not for parsing: its exact text may change
+    /// The output is for people reading a report, not for parsing. Its exact text may change
     /// between versions. Values are formatted with <see cref="CultureInfo.InvariantCulture"/> as the
     /// current culture. Record and <see cref="Memory{T}"/> expansion rely on reflection, so
     /// under trimming they fall back to the value's own <c>ToString</c>.
@@ -94,8 +94,6 @@ public static class ValueFormatter
             }
             catch (Exception exception)
             {
-                // Whatever the value managed to print before throwing is discarded so the
-                // placeholder stands alone rather than completing a half-written expansion.
                 _builder.Length = start;
                 AppendThrew(value?.GetType().Name, exception);
             }
@@ -185,10 +183,8 @@ public static class ValueFormatter
         }
 
         /// <summary>
-        /// Runs <paramref name="expand"/> with <paramref name="container"/> registered as an
-        /// ancestor of whatever it prints, or prints the cycle or depth placeholder instead.
-        /// The ancestor set tracks reference types only; value types, including recurring
-        /// boxed structs, rely on the depth cap.
+        /// Cycle detection tracks reference types only. Value types, boxed structs included, rely on
+        /// the depth cap.
         /// </summary>
         private void AppendExpanded<TContainer>(TContainer container, Action<TContainer> expand)
             where TContainer : notnull

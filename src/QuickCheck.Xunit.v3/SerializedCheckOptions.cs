@@ -36,8 +36,8 @@ internal sealed class SerializedCheckOptions : IXunitSerializable
         info.AddValue("ct", Options.CoverageConfidence?.Tolerance);
     }
 
-    // An absent key reads back as null, which a bare GetValue<int> would unbox with an exception, so
-    // each value type is read as nullable and falls back to its default.
+    // GetValue<int> throws for an absent key, so this reads each value type as nullable and falls back
+    // to its default.
     public void Deserialize(IXunitSerializationInfo info)
     {
         ArgumentNullException.ThrowIfNull(info);
