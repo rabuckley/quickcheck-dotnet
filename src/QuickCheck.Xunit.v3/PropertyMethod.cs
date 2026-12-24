@@ -5,16 +5,6 @@ using System.Runtime.CompilerServices;
 
 namespace QuickCheck.Xunit;
 
-/// <summary>
-/// A validated <see cref="PropertyAttribute"/> method together with the
-/// generator for its argument list and any <see cref="ExampleAttribute"/>
-/// pins, ready to be turned into an <see cref="AsyncProperty{T}"/> over an
-/// instance of the test class.
-/// </summary>
-/// <remarks>
-/// Hidden from stack traces so that the frames between the test method and the core's body adapter
-/// neither clutter the trace xUnit prints nor count as the frame a failure came through.
-/// </remarks>
 [StackTraceHidden]
 internal sealed class PropertyMethod
 {
@@ -143,19 +133,6 @@ internal sealed class PropertyMethod
             .Select(values => new PropertyArguments(names, values));
     }
 
-    /// <summary>
-    /// Reads the method's <see cref="ExampleAttribute"/> pins, checks each
-    /// against the parameter list, and orders them by the text a report would
-    /// print them as.
-    /// </summary>
-    /// <remarks>
-    /// Validating here rather than at the point of use means a malformed pin is
-    /// reported at discovery, on the test's own node, like any other way of
-    /// writing a property wrong. Ordering here is what makes a method whose
-    /// pins fail report the same one everywhere: reflection does not order
-    /// attributes, and only the first failure is reported, so without a key of
-    /// the adapter's own the reported pin would vary by machine and runtime.
-    /// </remarks>
     private static PropertyArguments[] ExplicitExamples(MethodInfo method, ParameterInfo[] parameters, string[] names)
     {
         var attributes = method.GetCustomAttributes<ExampleAttribute>().ToArray();

@@ -100,8 +100,6 @@ internal sealed class PropertyRunner<T>
                     break;
 
                 case BodyOutcome.Failed failed:
-                    // Built here rather than through FalsifyAsync: an explicit example carries no
-                    // choices, so there is nothing for the shrinker to reduce.
                     return PropertyResult.FalsifiedByExample(
                         seed,
                         explicitExamples,
@@ -301,7 +299,7 @@ internal sealed class PropertyRunner<T>
             statistics);
     }
 
-    // Replay recovers the original input when the generator creates fresh mutable state per draw.
+    // The body may have changed the value it ran on, so this draws the value again.
     private Counterexample<T> Regenerated(
         ExampleRun<T>.Failed run, ReportOptions report, CancellationToken cancellationToken)
     {
@@ -316,8 +314,8 @@ internal sealed class PropertyRunner<T>
         }
         catch (Exception exception)
         {
-            // A generator that depends on state outside its choices can refuse, or discard, a
-            // sequence it accepted before. The property still failed, so that must not be lost.
+            // A generator that depends on state outside its choices can throw or discard on choices
+            // it accepted before. The property still failed, so report that.
             return new Counterexample<T>(run.Value, run.Exception, isExplicit: false, report)
             {
                 RebuildException = exception

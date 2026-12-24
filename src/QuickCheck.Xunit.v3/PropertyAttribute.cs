@@ -109,9 +109,8 @@ public class PropertyAttribute(
     /// <summary>
     /// A type whose public static <c>Generator&lt;T&gt;</c> properties, fields, or
     /// parameterless methods supply the generator for any parameter (or
-    /// nested member) of type <c>T</c>. Also searched, private members
-    /// included, by <see cref="GeneratorAttribute"/> names, so a registry can
-    /// compose its entries from private helpers.
+    /// nested member) of type <c>T</c>. A <see cref="GeneratorAttribute"/> can
+    /// also name its members, private ones included.
     /// </summary>
     public Type? Generators { get; set; }
 
