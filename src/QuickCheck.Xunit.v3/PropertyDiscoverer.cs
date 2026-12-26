@@ -24,8 +24,7 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
         var details = TestIntrospectionHelper.GetTestCaseDetails(discoveryOptions, testMethod, factAttribute);
 
         string? error = null;
-        CheckOptions options = CheckOptions.Default;
-        Type? generators = null;
+        var definition = new PropertyDefinition(CheckOptions.Default);
 
         try
         {
@@ -36,10 +35,10 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
                     + $"[Property] attribute but was given {factAttribute.GetType().Name}.");
             }
 
-            generators = attribute.Generators;
-            options = attribute.ToCheckOptions();
+            definition = definition with { Generators = attribute.Generators };
+            definition = definition with { Options = attribute.ToCheckOptions() };
 
-            if (options.Replay is not null && testMethod.Method.IsDefined(typeof(ExampleAttribute), inherit: true))
+            if (definition.Options.Replay is not null && testMethod.Method.IsDefined(typeof(ExampleAttribute), inherit: true))
             {
                 throw new PropertyDefinitionException(
                     $"{PropertyMethod.Describe(testMethod.Method)}: Replay checks only the example its token "
@@ -50,7 +49,7 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
             // examples can be carried on the test case, which has to survive
             // serialization into the execution process, so the runner reads the
             // method again.
-            _ = PropertyMethod.Create(testMethod.Method, generators);
+            _ = PropertyMethod.Create(testMethod.Method, definition);
         }
         catch (PropertyDefinitionException exception)
         {
@@ -78,12 +77,11 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
             details.SkipUnless,
             details.SkipWhen,
             TestIntrospectionHelper.GetTraits(testMethod, dataRow: null),
-            sourceFilePath: details.SourceFilePath,
-            sourceLineNumber: details.SourceLineNumber,
-            timeout: details.Timeout,
-            options: options,
-            generators: generators,
-            error: error);
+            details.SourceFilePath,
+            details.SourceLineNumber,
+            details.Timeout,
+            definition,
+            error);
 
         return new([testCase]);
     }

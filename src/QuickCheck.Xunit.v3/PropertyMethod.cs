@@ -21,28 +21,23 @@ internal sealed class PropertyMethod
 {
     private readonly MethodInfo _method;
     private readonly PropertyArguments[] _examples;
+    private readonly CheckOptions _options;
 
-    private PropertyMethod(MethodInfo method, Generator<PropertyArguments> arguments, PropertyArguments[] examples)
+    private PropertyMethod(
+        MethodInfo method,
+        Generator<PropertyArguments> arguments,
+        PropertyArguments[] examples,
+        CheckOptions options)
     {
         _method = method;
         _examples = examples;
+        _options = options;
         Arguments = arguments;
     }
 
     public Generator<PropertyArguments> Arguments { get; }
 
-    /// <summary>
-    /// Validates the method's shape, resolves a generator for every parameter,
-    /// and reads and checks its <see cref="ExampleAttribute"/> pins.
-    /// </summary>
-    /// <param name="method">The property method.</param>
-    /// <param name="generators">
-    /// The <see cref="PropertyAttribute.Generators"/> type, if any.
-    /// </param>
-    /// <exception cref="PropertyDefinitionException">
-    /// The method cannot be run as a property; the message says why.
-    /// </exception>
-    public static PropertyMethod Create(MethodInfo method, Type? generators)
+    public static PropertyMethod Create(MethodInfo method, PropertyDefinition definition)
     {
         try
         {
@@ -51,8 +46,9 @@ internal sealed class PropertyMethod
 
             return new PropertyMethod(
                 method,
-                ArgumentsGenerator(method, parameters, names, generators),
-                ExplicitExamples(method, parameters, names));
+                ArgumentsGenerator(method, parameters, names, definition.Generators),
+                ExplicitExamples(method, parameters, names),
+                definition.Options);
         }
         catch (PropertyDefinitionException exception)
         {
@@ -67,7 +63,11 @@ internal sealed class PropertyMethod
     public static string Describe(MethodInfo method) =>
         $"[Property] method {method.DeclaringType!.Name}.{method.Name}";
 
-    public AsyncProperty<PropertyArguments> ToProperty(object? testClassInstance)
+    public Task<PropertyResult<PropertyArguments>> CheckAsync(
+        object? testClassInstance, CancellationToken cancellationToken) =>
+        ToProperty(testClassInstance).CheckAsync(_options, cancellationToken);
+
+    private AsyncProperty<PropertyArguments> ToProperty(object? testClassInstance)
     {
         var property = Property.ForAll(Arguments, arguments => InvokeAsync(testClassInstance, arguments.Values));
 

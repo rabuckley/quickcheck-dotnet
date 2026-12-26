@@ -205,7 +205,7 @@ public sealed class GeneratorResolverTests
     }
 
     private static Generator<PropertyArguments> Arguments(string method, Type? generators = null) =>
-        PropertyMethod.Create(typeof(Samples).GetMethod(method, BindingFlags.Public | BindingFlags.Instance)!, generators).Arguments;
+        PropertyMethod.Create(typeof(Samples).GetMethod(method, BindingFlags.Public | BindingFlags.Instance)!, new PropertyDefinition(CheckOptions.Default, generators)).Arguments;
 
     private static PropertyDefinitionException Error(string method, Type? generators = null) =>
         Assert.Throws<PropertyDefinitionException>(() => Arguments(method, generators));

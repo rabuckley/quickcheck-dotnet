@@ -65,11 +65,11 @@ internal sealed class PropertyTestRunner : XunitTestRunnerBase<PropertyTestRunne
                     throw new TestPipelineException(error);
                 }
 
-                var property = PropertyMethod.Create(Method, testCase.Generators).ToProperty(testClassInstance);
+                var propertyMethod = PropertyMethod.Create(Method, testCase.Definition);
 
                 // The test context's token also observes TestContext.CancelCurrentTest().
-                var result = await property
-                    .CheckAsync(testCase.Options, TestContext.Current.CancellationToken)
+                var result = await propertyMethod
+                    .CheckAsync(testClassInstance, TestContext.Current.CancellationToken)
                     .ConfigureAwait(false);
                 var replayHint = result.Replay is { } replay ? $"[Property(Replay = \"{replay}\")]" : null;
 

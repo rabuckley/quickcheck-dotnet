@@ -12,7 +12,7 @@ namespace QuickCheck.Xunit;
 /// </summary>
 public sealed class PropertyTestCase : XunitTestCase, ISelfExecutingXunitTestCase
 {
-    private CheckOptions? _options;
+    private PropertyDefinition? _definition;
 
     /// <summary>
     /// Called by the de-serializer; should only be called by deriving classes
@@ -24,13 +24,10 @@ public sealed class PropertyTestCase : XunitTestCase, ISelfExecutingXunitTestCas
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="PropertyTestCase"/> class.
-    /// The leading parameters are those of <see cref="XunitTestCase"/>;
-    /// <paramref name="options"/> is the check configuration for the property,
-    /// <paramref name="generators"/> its
-    /// <see cref="PropertyAttribute.Generators"/> type, if any, and
-    /// <paramref name="error"/> the reason the method cannot be run as a
-    /// property, if it cannot.
+    /// Initializes a test case that checks a property with <paramref name="options"/>, or that
+    /// reports <paramref name="error"/> if it is not <see langword="null"/>.
+    /// <paramref name="generators"/> is the <see cref="PropertyAttribute.Generators"/> type. The
+    /// other parameters are those of <see cref="XunitTestCase"/>.
     /// </summary>
     public PropertyTestCase(
         IXunitTestMethod testMethod,
@@ -49,6 +46,41 @@ public sealed class PropertyTestCase : XunitTestCase, ISelfExecutingXunitTestCas
         CheckOptions? options = null,
         Type? generators = null,
         string? error = null)
+        : this(
+            testMethod,
+            testCaseDisplayName,
+            uniqueID,
+            @explicit,
+            skipExceptions,
+            skipReason,
+            skipType,
+            skipUnless,
+            skipWhen,
+            traits,
+            sourceFilePath,
+            sourceLineNumber,
+            timeout,
+            new PropertyDefinition(options ?? CheckOptions.Default, generators),
+            error)
+    {
+    }
+
+    internal PropertyTestCase(
+        IXunitTestMethod testMethod,
+        string testCaseDisplayName,
+        string uniqueID,
+        bool @explicit,
+        Type[]? skipExceptions,
+        string? skipReason,
+        Type? skipType,
+        string? skipUnless,
+        string? skipWhen,
+        Dictionary<string, HashSet<string>>? traits,
+        string? sourceFilePath,
+        int? sourceLineNumber,
+        int? timeout,
+        PropertyDefinition definition,
+        string? error)
         : base(
             testMethod,
             testCaseDisplayName,
@@ -65,23 +97,24 @@ public sealed class PropertyTestCase : XunitTestCase, ISelfExecutingXunitTestCas
             sourceLineNumber,
             timeout)
     {
-        _options = options ?? CheckOptions.Default;
-        Generators = generators;
+        _definition = definition;
         Error = error;
     }
+
+    internal PropertyDefinition Definition =>
+        _definition ?? throw new InvalidOperationException("The test case has not been initialized or deserialized.");
 
     /// <summary>
     /// The check configuration for the property, as declared by its
     /// <see cref="PropertyAttribute"/>. The runner supplies the cancellation
     /// token.
     /// </summary>
-    public CheckOptions Options =>
-        _options ?? throw new InvalidOperationException("The test case has not been initialized or deserialized.");
+    public CheckOptions Options => Definition.Options;
 
     /// <summary>
     /// The <see cref="PropertyAttribute.Generators"/> type, if any.
     /// </summary>
-    public Type? Generators { get; private set; }
+    public Type? Generators => _definition?.Generators;
 
     /// <summary>
     /// Why the method cannot be run as a property, or <see langword="null"/>
@@ -136,8 +169,9 @@ public sealed class PropertyTestCase : XunitTestCase, ISelfExecutingXunitTestCas
         ArgumentNullException.ThrowIfNull(info);
         base.Deserialize(info);
 
-        _options = info.GetValue<SerializedCheckOptions>("qc.options")?.Options ?? CheckOptions.Default;
-        Generators = info.GetValue<Type>("qc.generators");
+        _definition = new PropertyDefinition(
+            info.GetValue<SerializedCheckOptions>("qc.options")?.Options ?? CheckOptions.Default,
+            info.GetValue<Type>("qc.generators"));
         Error = info.GetValue<string>("qc.error");
     }
 }
