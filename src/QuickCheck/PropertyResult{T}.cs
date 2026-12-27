@@ -68,6 +68,12 @@ public sealed class PropertyResult<T>
     /// <summary>Gets the number of candidate examples the shrinker evaluated.</summary>
     public int ShrinkAttempts { get; init; }
 
+    /// <summary>
+    /// Counts choices used by shrink attempts, including padding. The total can exceed
+    /// <see cref="CheckOptions.MaxShrinkWork"/> on the last attempt.
+    /// </summary>
+    public long ShrinkWork { get; init; }
+
     /// <summary>Gets the number of times the shrinker found a smaller failing example.</summary>
     public int Shrinks { get; init; }
 
@@ -85,6 +91,12 @@ public sealed class PropertyResult<T>
     /// even when the check fails or gives up.
     /// </summary>
     public PropertyStatistics Statistics { get; init; } = PropertyStatistics.Empty;
+
+    /// <summary>
+    /// Gets diagnostics, or <see langword="null"/> if both <see cref="CheckOptions.Diagnostics"/>
+    /// and <see cref="CheckOptions.MeasureTime"/> are off.
+    /// </summary>
+    public PropertyDiagnostics? Diagnostics { get; internal set; }
 
     /// <summary>
     /// Gets the exception a generator threw while producing an example, or <see langword="null"/>
@@ -281,6 +293,7 @@ public sealed class PropertyResult<T>
             report.Append("  Could not save the replay token to ").Append(failedPath);
         }
 
+        Diagnostics?.AppendTo(report, this);
         return report.ToString();
 
         void AppendDiscards(StringBuilder builder)
@@ -357,7 +370,6 @@ public sealed class PropertyResult<T>
                     .Append(FormatMinimum(requirement.MinimumPercent))
                     .Append('%');
 
-                // The 95% equal-tailed Jeffreys credible interval; see JeffreysInterval.
                 var (lower, upper) = JeffreysInterval.Bounds(requirement.Count, TestsRun);
 
                 builder.Append(" (the true rate is ")

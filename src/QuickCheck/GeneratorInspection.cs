@@ -1,3 +1,5 @@
+using QuickCheck.Running;
+
 namespace QuickCheck;
 
 /// <summary>
@@ -8,14 +10,13 @@ public sealed class GeneratorInspection
     internal GeneratorInspection(
         ulong seed,
         int requestedCount,
-        Distribution distribution,
-        double? effectiveCategoryCount,
+        DistributionBuilder observations,
         IReadOnlyDictionary<DiscardReason, int> discardsByReason)
     {
         Seed = seed;
         RequestedCount = requestedCount;
-        Distribution = distribution;
-        EffectiveCategoryCount = effectiveCategoryCount;
+        Distribution = observations.Build();
+        EffectiveCategoryCount = (observations as CategoryCounts)?.EffectiveCount;
         DiscardsByReason = discardsByReason;
         Discards = discardsByReason.Values.Sum();
     }

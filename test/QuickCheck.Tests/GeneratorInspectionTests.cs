@@ -122,6 +122,20 @@ public sealed class GeneratorInspectionTests
     }
 
     [Fact]
+    public void Inspect_WithDifferentRepresentationsOfZero_ShouldReportOneZeroWhateverTheOrder()
+    {
+        Distribution[] distributions =
+        [
+            InspectValues(-0D, 0D, 3D), InspectValues(0D, -0D, 3D),
+            InspectValues(-0F, 0F, 3F), InspectValues(Half.NegativeZero, Half.Zero, (Half)3),
+            InspectValues(0.00M, 0M, 3M), InspectValues(0M, 0.00M, 3M)
+        ];
+
+        Assert.All(distributions, values => Assert.StartsWith("0–3, p25 0, median 0,", values.ToString()));
+        Assert.Equal("0, 100% zero", InspectValues(-0D).ToString());
+    }
+
+    [Fact]
     public void Inspect_WithLargeOrPreciseNumbers_ShouldReturnExactNearestRanks()
     {
         var max = UInt128.MaxValue;

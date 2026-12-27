@@ -5,23 +5,32 @@ namespace QuickCheck;
 
 /// <summary>
 /// Ranges and percentiles use only finite numbers and keep their type and precision.
+/// Zero has no minus sign or decimal scale.
 /// </summary>
 public sealed class Distribution
 {
     private readonly object[] _percentiles;
     private readonly bool _strings;
 
-    internal Distribution(object[] percentiles, bool strings)
+    internal Distribution(object[] percentiles) => _percentiles = percentiles;
+
+    internal Distribution(bool strings)
     {
-        _percentiles = percentiles;
+        _percentiles = [];
         _strings = strings;
     }
 
-    /// <summary>Gets the number of observations, including null and non-finite values.</summary>
+    /// <summary>Counts all observations, including null, non-finite and unmeasured values.</summary>
     public int Count { get; internal init; }
 
     /// <summary>Counts nulls.</summary>
     public int NullCount { get; internal init; }
+
+    /// <summary>
+    /// Counts non-null values QuickCheck skips, including those with custom formatters
+    /// and collections it cannot measure safely. Generator inspection returns zero.
+    /// </summary>
+    public int UnmeasuredCount { get; internal init; }
 
     /// <summary>Counts zeros, including negative zero.</summary>
     public int ZeroCount { get; internal init; }
@@ -56,8 +65,9 @@ public sealed class Distribution
     public object? NonZeroP95 { get; internal init; }
 
     /// <summary>
-    /// True when a check samples more than 4,096 finite non-zero numbers and estimates
-    /// percentiles from a reservoir. Generator inspection always computes exact percentiles.
+    /// Returns true when a check exceeds 4,096 finite nonzero values for this input.
+    /// Checks use reproducible samples by sign and count negatives, zeros and positives
+    /// exactly. Generator inspection always gives exact percentiles.
     /// </summary>
     public bool PercentilesEstimated { get; internal init; }
 
@@ -69,7 +79,10 @@ public sealed class Distribution
     /// </summary>
     public IReadOnlyDictionary<string, int> Frequencies { get; internal init; } = ReadOnlyDictionary<string, int>.Empty;
 
-    /// <summary>Counts non-null categorical observations unaccounted for by <see cref="Frequencies"/>.</summary>
+    /// <summary>
+    /// Counts measured non-null observations in omitted categories, plus any undercount
+    /// in <see cref="Frequencies"/>.
+    /// </summary>
     public int OtherCount { get; internal init; }
 
     /// <summary>
@@ -91,15 +104,14 @@ public sealed class Distribution
         return _percentiles.Length == 0 ? null : _percentiles[percentile];
     }
 
-    private static string FormatRange(object? minimum, object? maximum) => Equals(minimum, maximum)
-        ? FormattableString.Invariant($"{minimum}")
-        : FormattableString.Invariant($"{minimum}–{maximum}");
-
     /// <summary>
-    /// Computes the null percentage over all observations and other percentages over non-null values.
-    /// Quotes projected strings and truncates them after 64 characters.
+    /// Quotes projected strings and truncates them at 64 UTF-16 code units without splitting
+    /// surrogate pairs. Null and unmeasured rates use all observations. Other rates use
+    /// measured non-null values.
     /// </summary>
-    public override string ToString()
+    public override string ToString() => ToString(isLength: false);
+
+    internal string ToString(bool isLength)
     {
         if (Count == 0)
         {
@@ -107,7 +119,7 @@ public sealed class Distribution
         }
 
         var parts = new List<string>();
-        var present = Count - NullCount;
+        var present = Count - NullCount - UnmeasuredCount;
         if (Minimum is not null)
         {
             parts.Add(FormatRange(Minimum, Maximum));
@@ -120,12 +132,13 @@ public sealed class Distribution
 
             if (ZeroCount > 0)
             {
-                parts.Add($"{Rate(ZeroCount, present)} zero");
+                parts.Add($"{Rate(ZeroCount, present)} {(isLength ? "empty" : "zero")}");
             }
 
             if (ZeroCount > 0 && NonZeroCount > 0)
             {
-                parts.Add($"non-zero {FormatRange(NonZeroMinimum, NonZeroMaximum)}");
+                var subset = isLength ? "non-empty" : "non-zero";
+                parts.Add($"{subset} {FormatRange(NonZeroMinimum, NonZeroMaximum)}");
                 if (!Equals(NonZeroMinimum, NonZeroMaximum))
                 {
                     parts.Add(FormattableString.Invariant($"{estimate}median {NonZeroMedian}, p95 {NonZeroP95}"));
@@ -158,6 +171,11 @@ public sealed class Distribution
             parts.Add($"{Rate(NullCount, Count)} null");
         }
 
+        if (UnmeasuredCount > 0)
+        {
+            parts.Add($"{Rate(UnmeasuredCount, Count)} not measured");
+        }
+
         return string.Join(", ", parts);
     }
 
@@ -165,11 +183,16 @@ public sealed class Distribution
         ? text
         : text[..(char.IsSurrogatePair(text, 63) ? 63 : 64)] + "…";
 
-    private static string Rate(int count, int total)
+    private static string FormatRange(object? minimum, object? maximum) => Equals(minimum, maximum)
+        ? FormattableString.Invariant($"{minimum}")
+        : FormattableString.Invariant($"{minimum}–{maximum}");
+
+    internal static string Rate(int count, int total)
     {
         var percent = count * 100.0 / total;
         return percent switch
         {
+            0 => "0%",
             < 0.1 => "<0.1%",
             > 99.9 and < 100 => ">99.9%",
             _ => percent.ToString("0.#", CultureInfo.InvariantCulture) + "%"

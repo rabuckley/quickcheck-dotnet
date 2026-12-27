@@ -1,9 +1,5 @@
 namespace QuickCheck.Running;
 
-/// <summary>
-/// The 95% equal-tailed Jeffreys credible interval: the range in which the true rate behind
-/// <c>count</c> hits in <c>total</c> trials plausibly lies, under the Jeffreys prior Beta(½, ½).
-/// </summary>
 internal static class JeffreysInterval
 {
     // Brown, Cai and DasGupta, "Interval Estimation for a Binomial Proportion", Statistical

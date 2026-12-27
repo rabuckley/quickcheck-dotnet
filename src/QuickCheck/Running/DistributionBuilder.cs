@@ -1,8 +1,6 @@
-using System.Collections.ObjectModel;
-
 namespace QuickCheck.Running;
 
-internal sealed class DistributionBuilder
+internal abstract class DistributionBuilder
 {
     private static readonly Dictionary<Type, object> NumericZeros = new()
     {
@@ -24,32 +22,11 @@ internal sealed class DistributionBuilder
         [typeof(double)] = 0D
     };
 
-    private readonly bool _strings;
-    private readonly CategoryCounts? _categories;
-    private readonly NumericSample? _numbers;
-    private int _count;
-    private int _nullCount;
-    private int _nonFiniteCount;
-
-    public DistributionBuilder(Type type, bool exact = false)
-    {
-        if (!Supports(type))
-        {
-            throw new NotSupportedException(
-                $"Cannot summarize {type.Name}. Project a number, boolean, enum or string instead.");
-        }
-
-        _strings = type == typeof(string);
-        type = Nullable.GetUnderlyingType(type) ?? type;
-        if (IsCategorical(type))
-        {
-            _categories = new CategoryCounts(exact);
-        }
-        else
-        {
-            _numbers = new NumericSample(NumericZeros[type], exact);
-        }
-    }
+    public int Count { get; private set; }
+    public int NullCount { get; private set; }
+    public int UnmeasuredCount { get; private set; }
+    public int NonNullCount => Count - NullCount;
+    protected int MeasuredCount => NonNullCount - UnmeasuredCount;
 
     public static bool Supports(Type type)
     {
@@ -57,59 +34,45 @@ internal sealed class DistributionBuilder
         return IsCategorical(type) || NumericZeros.ContainsKey(type);
     }
 
-    private static bool IsCategorical(Type type) => type.IsEnum || type == typeof(bool) || type == typeof(string);
-
-    public static bool IsZero(object? value) =>
-        value is not null && NumericZeros.TryGetValue(value.GetType(), out var zero) && zero.Equals(value);
-
-    public static bool IsFinite(object value) => value switch
+    public static DistributionBuilder Create(Type type, bool exact = false)
     {
-        Half h => Half.IsFinite(h),
-        float f => float.IsFinite(f),
-        double d => double.IsFinite(d),
-        _ => true
-    };
+        var underlying = Nullable.GetUnderlyingType(type) ?? type;
+        if (IsCategorical(underlying))
+        {
+            return new CategoryCounts(underlying == typeof(string), exact);
+        }
+
+        if (NumericZeros.TryGetValue(underlying, out var zero))
+        {
+            return new NumericSample(zero, exact);
+        }
+
+        throw new NotSupportedException(
+            $"Cannot summarize {type.Name}. Project a number, boolean, enum or string instead.");
+    }
+
+    private static bool IsCategorical(Type type) => type.IsEnum || type == typeof(bool) || type == typeof(string);
 
     public void Add(object? value)
     {
-        _count++;
-        switch (value)
+        Count++;
+        if (value is null)
         {
-            case null:
-                _nullCount++;
-                return;
-            case object when _categories is not null:
-                _categories.Add(value);
-                return;
-            case object when !IsFinite(value):
-                _nonFiniteCount++;
-                return;
+            NullCount++;
         }
-
-        _numbers!.Add((IComparable)value);
-    }
-
-    public Distribution Snapshot()
-    {
-        var frequencies = _categories?.MostFrequent() ?? ReadOnlyDictionary<string, int>.Empty;
-        var percentiles = _numbers?.Percentiles();
-        return new Distribution(percentiles?.All ?? [], _strings)
+        else
         {
-            PercentilesEstimated = _numbers is { Estimated: true },
-            NonZeroMinimum = _numbers?.NonZeroMinimum,
-            NonZeroMaximum = _numbers?.NonZeroMaximum,
-            NonZeroMedian = percentiles?.NonZeroMedian,
-            NonZeroP95 = percentiles?.NonZeroP95,
-            Count = _count,
-            NullCount = _nullCount,
-            ZeroCount = _numbers?.ZeroCount ?? 0,
-            NonZeroCount = _numbers?.NonZeroCount ?? 0,
-            NonFiniteCount = _nonFiniteCount,
-            OtherCount = _categories is null ? 0 : _count - _nullCount - frequencies.Values.Sum(),
-            FrequencyErrorBound = _categories?.FrequencyErrorBound ?? 0,
-            Frequencies = frequencies
-        };
+            AddNonNull(value);
+        }
     }
 
-    public double? EffectiveCategoryCount => _categories?.EffectiveCount(_count - _nullCount);
+    public void AddUnmeasured()
+    {
+        Count++;
+        UnmeasuredCount++;
+    }
+
+    protected abstract void AddNonNull(object value);
+
+    public abstract Distribution Build();
 }

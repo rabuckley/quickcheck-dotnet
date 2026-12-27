@@ -153,6 +153,18 @@ public sealed record CheckOptions
     } = 5_000_000;
 
     /// <summary>
+    /// Reports input distributions and discards for fresh examples. Output may include
+    /// numbers and enum names. Defaults to false.
+    /// </summary>
+    public bool Diagnostics { get; init; }
+
+    /// <summary>
+    /// Times each phase in <see cref="CheckTimings"/> even when <see cref="Diagnostics"/> is off.
+    /// Defaults to false.
+    /// </summary>
+    public bool MeasureTime { get; init; }
+
+    /// <summary>
     /// Gets the options that control how the report prints a counterexample. The default is
     /// <see cref="ReportOptions.Default"/>.
     /// </summary>

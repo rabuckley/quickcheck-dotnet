@@ -10,10 +10,6 @@ internal sealed class ShrinkBudget
     private readonly int _maxAttempts;
     private readonly int _maxWork;
 
-    // A candidate is charged what it costs even when that overruns the limit, so the running total
-    // can pass int.MaxValue where a wide limit meets large examples.
-    private long _work;
-
     /// <param name="maxAttempts">The most candidates that may be replayed.</param>
     /// <param name="maxWork">The most choices those replays may consume in total.</param>
     public ShrinkBudget(int maxAttempts, int maxWork)
@@ -25,10 +21,12 @@ internal sealed class ShrinkBudget
     /// <summary>The number of candidates replayed so far.</summary>
     public int Attempts { get; private set; }
 
+    public long Work { get; private set; }
+
     /// <summary>The limit that has been reached, or <see cref="ShrinkLimit.None"/>.</summary>
     public ShrinkLimit LimitReached =>
         Attempts >= _maxAttempts ? ShrinkLimit.Attempts
-        : _work >= _maxWork ? ShrinkLimit.Work
+        : Work >= _maxWork ? ShrinkLimit.Work
         : ShrinkLimit.None;
 
     /// <summary>
@@ -61,5 +59,5 @@ internal sealed class ShrinkBudget
     /// select a branch that draws far more choices than the prefix held.
     /// </summary>
     /// <param name="choices">The number of choices the replay consumed.</param>
-    public void Charge(int choices) => _work += choices;
+    public void Charge(int choices) => Work += choices;
 }

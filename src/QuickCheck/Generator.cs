@@ -75,12 +75,11 @@ public abstract class Generator<T>
         ArgumentNullException.ThrowIfNull(projection);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
 
-        var distribution = new DistributionBuilder(typeof(TValue), exact: true);
+        var distribution = DistributionBuilder.Create(typeof(TValue), exact: true);
         var discards = new Dictionary<DiscardReason, int>();
         DrawSamples(count, seed, value => distribution.Add(projection(value)), discards);
 
-        return new GeneratorInspection(
-            seed, count, distribution.Snapshot(), distribution.EffectiveCategoryCount, discards.AsReadOnly());
+        return new GeneratorInspection(seed, count, distribution, discards.AsReadOnly());
     }
 
     private void DrawSamples(
