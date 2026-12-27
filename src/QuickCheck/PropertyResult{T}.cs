@@ -219,11 +219,6 @@ public sealed class PropertyResult<T>
                         .Append(" ran out, so a smaller counterexample may exist.");
                 }
 
-                report.AppendLine();
-
-                report.Append("  Replay with: ")
-                    .Append(replayHint ?? $"new CheckOptions {{ Replay = Replay.Parse(\"{Replay}\") }}");
-
                 break;
 
             case PropertyOutcome.GenerationFailed:
@@ -238,12 +233,19 @@ public sealed class PropertyResult<T>
                 report.Append("  A generator must return a value or discard the example with ")
                     .Append("Property.Assume or Where; any other exception ends the check.");
 
-                report.AppendLine();
-
-                report.Append("  Replay with: ")
-                    .Append(replayHint ?? $"new CheckOptions {{ Replay = Replay.Parse(\"{Replay}\") }}");
-
                 break;
+        }
+
+        if (Replay is not null)
+        {
+            report.AppendLine();
+            report.Append("  Replay with: ")
+                .Append(replayHint ?? $"new CheckOptions {{ Replay = Replay.Parse(\"{Replay}\") }}");
+
+            if (replayHint is null && (ExplicitExamplesRun > 0 || ExplicitExamplesDiscarded > 0))
+            {
+                report.Append(" (temporarily remove the pinned examples)");
+            }
         }
 
         return report.ToString();

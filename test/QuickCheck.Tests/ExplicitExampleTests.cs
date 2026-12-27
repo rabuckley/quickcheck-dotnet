@@ -225,6 +225,7 @@ public sealed class ExplicitExampleTests
         Assert.True(result.IsFalsified);
         Assert.False(result.Original.IsExplicit);
         Assert.False(result.Minimal.IsExplicit);
+        Assert.Contains("temporarily remove the pinned examples", result.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
