@@ -113,6 +113,46 @@ public sealed class GeneratorResolverTests
         }
     }
 
+    public class Settings
+    {
+        public string Host { get; set; } = "localhost";
+        public int Port { get; init; }
+        public bool Verbose;
+        public int Version { get; private set; }
+        public int this[int index] { get => index; set => _ = value; }
+    }
+
+    public sealed class DerivedSettings : Settings;
+
+    public sealed record Configured(string Name, Settings Settings);
+
+    public sealed record PresetWithoutParameters
+    {
+        [SetsRequiredMembers]
+        public PresetWithoutParameters() => Name = "preset";
+
+        public required string Name { get; init; }
+    }
+
+    public sealed record Empty;
+
+    public sealed class Counter
+    {
+        public readonly int Start = 1;
+        public int Count { get; private set; }
+        public int this[int index] { get => index; set => Count = value; }
+    }
+
+    public sealed record Annotated(int Id)
+    {
+        public string? Note { get; set; }
+    }
+
+    public static class SettingsRegistry
+    {
+        public static Generator<Settings> Default => Generate.Fresh(static () => new Settings());
+    }
+
     public abstract class Shape;
 
     public sealed class TwoConstructors
@@ -217,6 +257,11 @@ public sealed class GeneratorResolverTests
         public void Required_struct_keyed(StructKeyed<int, string> keyed) => _ = keyed;
         public void Input_contracts(Asymmetric<string?> value) => _ = value;
         public void Required_guarded(Guarded guarded) => _ = guarded;
+        public void Unset(Settings settings) => _ = settings;
+        public void Unset_inherited(DerivedSettings settings) => _ = settings;
+        public void Unset_nested(List<Configured> configured) => _ = configured;
+        public void Unset_preset(PresetWithoutParameters preset) => _ = preset;
+        public void Nothing_to_set(Empty empty, Counter counter, Annotated annotated) => _ = (empty, counter, annotated);
         public void Endless(Chain chain) => _ = chain;
         public void Abstract(Shape shape) => _ = shape;
         public void Ambiguous(TwoConstructors value) => _ = value;
@@ -656,6 +701,52 @@ public sealed class GeneratorResolverTests
         // Assert
         Assert.Contains("Guarded: its required members rejected the generated values (Code = ", exception.Message);
         Assert.IsType<ArgumentException>(exception.InnerException);
+    }
+
+    [Theory]
+    [InlineData(nameof(Samples.Unset), "would generate no values for Settings.")]
+    [InlineData(nameof(Samples.Unset_inherited), "would generate no values for DerivedSettings.")]
+    [InlineData(nameof(Samples.Unset_nested), "in Configured, member 'Settings' (Settings): QuickCheck would generate no values for Settings.")]
+    public void GeneratorResolver_WithSettableMembersButNothingToGenerate_ShouldNameTheMembers(string method, string expectedMessage)
+    {
+        // Act
+        var message = Error(method).Message;
+
+        // Assert
+        Assert.Contains(expectedMessage, message);
+        Assert.Contains("does not set Host, Port, Verbose. Mark the members to generate as required", message);
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithAParameterlessConstructorThatSetsRequiredMembers_ShouldNotSuggestRequired()
+    {
+        // Act
+        var message = Error(nameof(Samples.Unset_preset)).Message;
+
+        // Assert
+        Assert.Contains("does not set Name. Accept the values to generate in the constructor", message);
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithNoSettableMembersOrSomeGeneratedValues_ShouldDeriveAGenerator()
+    {
+        // Act
+        var samples = Arguments(nameof(Samples.Nothing_to_set)).Sample(count: 50, seed: 21);
+
+        // Assert
+        Assert.All(samples, static a => Assert.IsType<Empty>(a.Values[0]));
+        Assert.All(samples, static a => Assert.IsType<Counter>(a.Values[1]));
+        Assert.True(samples.Select(static a => ((Annotated)a.Values[2]!).Id).Distinct().Count() > 1);
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithARegisteredGeneratorForATypeItWouldReject_ShouldUseTheGenerator()
+    {
+        // Act
+        var samples = Arguments(nameof(Samples.Unset), typeof(SettingsRegistry)).Sample(count: 2, seed: 22);
+
+        // Assert
+        Assert.All(samples, static a => Assert.Equal("localhost", ((Settings)a.Values[0]!).Host));
     }
 
     [Fact]

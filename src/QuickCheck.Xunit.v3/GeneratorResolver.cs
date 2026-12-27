@@ -343,6 +343,13 @@ internal sealed class GeneratorResolver
         }
 
         var constructor = constructors[0];
+        var required = RequiredMembers(type, constructor);
+
+        if (constructor.GetParameters().Length == 0 && required.Length == 0)
+        {
+            ThrowIfWritable(type, constructor);
+        }
+
         _ancestors.Add(type);
 
         try
@@ -352,7 +359,6 @@ internal sealed class GeneratorResolver
                     type, parameter.Name!, parameter.ParameterType, () => ForParameterCore(parameter, nullability)))
                 .ToArray();
 
-            var required = RequiredMembers(type, constructor);
             var requiredValues = required
                 .Select(member =>
                 {
@@ -393,6 +399,36 @@ internal sealed class GeneratorResolver
                 .Where(static member => member is PropertyInfo or FieldInfo
                     && member.IsDefined(typeof(RequiredMemberAttribute), inherit: false))
                 .OrderBy(static member => member.Name, StringComparer.Ordinal)];
+
+    private static void ThrowIfWritable(Type type, ConstructorInfo constructor)
+    {
+        var writable = type.GetMembers(BindingFlags.Public | BindingFlags.Instance)
+            .Where(static member => member switch
+            {
+                PropertyInfo property => property.SetMethod is { IsPublic: true } && property.GetIndexParameters().Length == 0,
+                FieldInfo field => !field.IsInitOnly,
+                _ => false
+            })
+            .Select(static member => member.Name)
+            .Distinct()
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        if (writable.Length == 0)
+        {
+            return;
+        }
+
+        var name = TypeName(type);
+        var fix = constructor.IsDefined(typeof(SetsRequiredMembersAttribute))
+            ? "Accept the values to generate in the constructor"
+            : "Mark the members to generate as required, accept them in the constructor";
+
+        throw new PropertyDefinitionException(
+            $"QuickCheck would generate no values for {name}. Its constructor has no parameters, and QuickCheck "
+            + $"does not set {string.Join(", ", writable)}. {fix}, or supply a generator with [Generator] or a "
+            + $"public static Generator<{name}> member on the Generators type.");
+    }
 
     // Node<T> can contain Node<T[]>, which never repeats a closed type, so this counts the generic
     // definition too. It skips Box<Box<int>> when the type is Box<int>, because that nesting is finite.

@@ -18,6 +18,8 @@ public sealed class PropertyDiscovererTests
 
         public void Unsupported_type(Uri uri) => _ = uri;
 
+        public void Nothing_generated(Settable settable) => _ = settable;
+
         public void Missing_named_generator([Generator("Nope")] int x) => _ = x;
 
         public void Wrongly_typed_generator([Generator(nameof(Text))] int x) => _ = x;
@@ -47,6 +49,11 @@ public sealed class PropertyDiscovererTests
         public void Pinned(int a, int b) => _ = (a, b);
 
         public static Generator<string> Text => Generate.String();
+    }
+
+    public sealed class Settable
+    {
+        public int Value { get; set; }
     }
 
     [Fact]
@@ -98,6 +105,7 @@ public sealed class PropertyDiscovererTests
     [InlineData(nameof(Samples.Returns_int), "return type Int32 is not supported")]
     [InlineData(nameof(Samples.Async_void), "'async void' is not supported")]
     [InlineData(nameof(Samples.Unsupported_type), "Parameter 'uri' (Uri): QuickCheck has no built-in generator for Uri")]
+    [InlineData(nameof(Samples.Nothing_generated), "Parameter 'settable' (Settable): QuickCheck would generate no values for Settable")]
     [InlineData(nameof(Samples.Missing_named_generator), "Parameter 'x' (Int32): no static generator member named 'Nope' was found on Samples")]
     [InlineData(nameof(Samples.Wrongly_typed_generator), "'Samples.Text' is a Generator<String>, not a Generator<Int32>")]
     public async Task Discover_WithInvalidMethod_ShouldCreateAnErrorTestCaseNamingTheProblem(string method, string expectedMessage)
