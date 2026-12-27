@@ -33,6 +33,7 @@ internal sealed class GeneratorResolver
 
     private readonly Type? _registry;
     private readonly Type _testClass;
+    private readonly OrderedDictionary<Type, ParameterInfo[]> _derived = [];
     private readonly List<Type> _ancestors = [];
 
     private GeneratorResolver(Type? registry, Type testClass)
@@ -41,23 +42,32 @@ internal sealed class GeneratorResolver
         _testClass = testClass;
     }
 
-    /// <summary>
-    /// The generator for <paramref name="parameter"/> of a property method on
-    /// <paramref name="testClass"/>, boxed to <see cref="object"/> so the
-    /// arguments of a method can be sequenced together.
-    /// </summary>
-    /// <exception cref="PropertyDefinitionException">No generator can be found or derived.</exception>
-    /// <param name="parameter">The parameter to generate.</param>
-    /// <param name="generators">The <see cref="PropertyAttribute.Generators"/> type, if any.</param>
-    /// <param name="testClass">The class declaring the property method.</param>
-    public static Generator<object?> ForParameter(ParameterInfo parameter, Type? generators, Type testClass)
+    public static (Generator<object?>[] Generators, IEnumerable<string> Notes) ForParameters(
+        ParameterInfo[] parameters, Type? registry, Type testClass)
     {
-        var resolver = new GeneratorResolver(generators, testClass);
+        var resolver = new GeneratorResolver(registry, testClass);
+        var generators = Array.ConvertAll(parameters, resolver.ForParameter);
+
+        // Keep notes lazy so discovery skips the extra reflection.
+        var notes = resolver._derived
+            .Select(static pair => UnmatchedMembersNote(pair.Key, pair.Value))
+            .OfType<string>();
+        return (generators, notes);
+    }
+
+    private Generator<object?> ForParameter(ParameterInfo parameter)
+    {
         var type = parameter.ParameterType;
+
+        if (type.IsByRef)
+        {
+            throw new PropertyDefinitionException(
+                $"parameter '{parameter.Name}' is passed by reference (ref, in, or out), which is not supported.");
+        }
 
         try
         {
-            return GeneratorReflection.Box(type, resolver.ForParameterCore(parameter));
+            return GeneratorReflection.Box(type, ForParameterCore(parameter));
         }
         catch (PropertyDefinitionException exception)
         {
@@ -182,9 +192,7 @@ internal sealed class GeneratorResolver
             var (key, value) = (arguments[0], arguments[1]);
             var info = nullability?.GenericTypeArguments is { Length: 2 } pair ? pair : null;
 
-            // _ancestors holds only non-nullable types, so the depth of a Nullable<T> key is always
-            // zero. Measuring its T instead keeps a recursive nullable key from resolving, at the
-            // limit, to an always-null generator that DictionaryGenerator rejects on every draw.
+            // Check T because _ancestors never contains Nullable<T> and dictionaries reject null keys.
             return Depth(Nullable.GetUnderlyingType(key) ?? key) >= MaxRecursionDepth || Depth(value) >= MaxRecursionDepth
                 ? GeneratorReflection.EmptyDictionary(key, value, type)
                 : GeneratorReflection.Dictionary(key, value, type, ResolveTyped(key, info?[0]), ResolveTyped(value, info?[1]));
@@ -343,18 +351,24 @@ internal sealed class GeneratorResolver
         }
 
         var constructor = constructors[0];
+        var parameters = constructor.GetParameters();
         var required = RequiredMembers(type, constructor);
 
-        if (constructor.GetParameters().Length == 0 && required.Length == 0)
+        if (parameters.Length == 0 && required.Length == 0)
         {
             ThrowIfWritable(type, constructor);
+        }
+        else
+        {
+            // Caching generators by type would ignore the remaining recursion depth.
+            _derived.TryAdd(type, parameters);
         }
 
         _ancestors.Add(type);
 
         try
         {
-            var arguments = constructor.GetParameters()
+            var arguments = parameters
                 .Select(parameter => ForMember(
                     type, parameter.Name!, parameter.ParameterType, () => ForParameterCore(parameter, nullability)))
                 .ToArray();
@@ -391,28 +405,49 @@ internal sealed class GeneratorResolver
         }
     }
 
-    // Reordering a type's declarations must not change the values a seed generates.
+    // Sort by name so reordering declarations preserves seeded examples.
     private static MemberInfo[] RequiredMembers(Type type, ConstructorInfo constructor) =>
         constructor.IsDefined(typeof(SetsRequiredMembersAttribute))
             ? []
             : [.. type.GetMembers(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
-                .Where(static member => member is PropertyInfo or FieldInfo
-                    && member.IsDefined(typeof(RequiredMemberAttribute), inherit: false))
+                .Where(IsRequired)
                 .OrderBy(static member => member.Name, StringComparer.Ordinal)];
 
-    private static void ThrowIfWritable(Type type, ConstructorInfo constructor)
-    {
-        var writable = type.GetMembers(BindingFlags.Public | BindingFlags.Instance)
+    private static bool IsRequired(MemberInfo member) =>
+        member is PropertyInfo or FieldInfo && member.IsDefined(typeof(RequiredMemberAttribute), inherit: false);
+
+    private static IEnumerable<MemberInfo> WritableMembers(Type type) =>
+        type.GetMembers(BindingFlags.Public | BindingFlags.Instance)
             .Where(static member => member switch
             {
                 PropertyInfo property => property.SetMethod is { IsPublic: true } && property.GetIndexParameters().Length == 0,
                 FieldInfo field => !field.IsInitOnly,
                 _ => false
             })
+            .OrderBy(static member => member.Name, StringComparer.Ordinal);
+
+    private static string? UnmatchedMembersNote(Type type, ParameterInfo[] parameters)
+    {
+        var unmatched = WritableMembers(type)
+            .Where(static member => !IsRequired(member))
             .Select(static member => member.Name)
+            .Where(name => !parameters.Any(parameter => string.Equals(parameter.Name, name, StringComparison.OrdinalIgnoreCase)))
             .Distinct()
-            .Order(StringComparer.Ordinal)
             .ToArray();
+
+        if (unmatched.Length == 0)
+        {
+            return null;
+        }
+
+        var name = TypeName(type);
+        var members = string.Join(", ", unmatched.Select(member => $"{name}.{member}"));
+        return $"QuickCheck leaves {members} as constructed.";
+    }
+
+    private static void ThrowIfWritable(Type type, ConstructorInfo constructor)
+    {
+        var writable = WritableMembers(type).Select(static member => member.Name).Distinct().ToArray();
 
         if (writable.Length == 0)
         {
@@ -430,8 +465,6 @@ internal sealed class GeneratorResolver
             + $"public static Generator<{name}> member on the Generators type.");
     }
 
-    // Node<T> can contain Node<T[]>, which never repeats a closed type, so this counts the generic
-    // definition too. It skips Box<Box<int>> when the type is Box<int>, because that nesting is finite.
     private int Depth(Type type) => _ancestors.Count(ancestor =>
         ancestor == type
         || (type.IsGenericType && ancestor.IsGenericType
@@ -473,7 +506,6 @@ internal sealed class GeneratorResolver
             return type.Name;
         }
 
-        // A nested type's generic arguments start with those of its outer type.
         var arguments = type.GetGenericArguments();
         var outerCount = type.DeclaringType?.GetGenericArguments().Length ?? 0;
         var outer = outerCount > 0 ? TypeName(type.DeclaringType!.MakeGenericType(arguments[..outerCount])) + "." : "";

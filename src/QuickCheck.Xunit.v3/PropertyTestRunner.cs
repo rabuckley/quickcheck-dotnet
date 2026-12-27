@@ -4,11 +4,6 @@ using Xunit.v3;
 
 namespace QuickCheck.Xunit;
 
-/// <summary>
-/// The default xUnit test runner, except that invoking the test method means
-/// checking it as a property: generating arguments, running the method on
-/// each example, and shrinking any failure before reporting it.
-/// </summary>
 internal sealed class PropertyTestRunner : XunitTestRunnerBase<PropertyTestRunner.Context, IXunitTest>
 {
     public static PropertyTestRunner Instance { get; } = new();
@@ -48,11 +43,7 @@ internal sealed class PropertyTestRunner : XunitTestRunnerBase<PropertyTestRunne
             test, explicitOption, messageBus, aggregator, cancellationTokenSource, parallelMode, scheduler,
             beforeAfterTestAttributes, constructorArguments, caseFixtureMappings)
     {
-        // The docs point at InvokeTestMethod as the seam for replacing the
-        // invocation, which would save this timer and aggregator boilerplate,
-        // but the base InvokeTest raises a TestPipelineException unless the
-        // method's parameters match MethodArguments — and a property method has
-        // N parameters with no xUnit-supplied arguments at all.
+        // xUnit checks the argument count before InvokeTestMethod, but QuickCheck supplies the arguments.
         public override ValueTask<TimeSpan> InvokeTest(object? testClassInstance) =>
             ExecutionTimer.MeasureAsync(() => Aggregator.RunAsync(async () =>
             {
@@ -66,8 +57,16 @@ internal sealed class PropertyTestRunner : XunitTestRunnerBase<PropertyTestRunne
                 }
 
                 var propertyMethod = PropertyMethod.Create(Method, testCase.Definition);
+                var output = TestContext.Current.TestOutputHelper;
 
-                // The test context's token also observes TestContext.CancelCurrentTest().
+                if (output is not null)
+                {
+                    foreach (var note in propertyMethod.DerivationNotes)
+                    {
+                        output.WriteLine(note);
+                    }
+                }
+
                 var result = await propertyMethod
                     .CheckAsync(testClassInstance, TestContext.Current.CancellationToken)
                     .ConfigureAwait(false);
@@ -75,7 +74,7 @@ internal sealed class PropertyTestRunner : XunitTestRunnerBase<PropertyTestRunne
 
                 if (result.Outcome is PropertyOutcome.Passed)
                 {
-                    TestContext.Current.TestOutputHelper?.WriteLine(result.ToString(replayHint));
+                    output?.WriteLine(result.ToString(replayHint));
                 }
 
                 result.ThrowIfFailed(replayHint);
