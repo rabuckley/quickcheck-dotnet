@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -17,9 +18,10 @@ internal sealed record ParameterNullability(
     {
         var method = (MethodBase)Definition(parameter.Member);
         var definition = method.GetParameters()[parameter.Position];
-
-        return Bind(
+        var declared = Bind(
             definition.ParameterType, NullableFlags(definition, method), DeclaringType(parameter.Member, reflectedType));
+
+        return WithInputContract(declared, definition);
     }
 
     private static MemberInfo Definition(MemberInfo member) =>
@@ -76,6 +78,12 @@ internal sealed record ParameterNullability(
                 [.. type.GetGenericArguments().Select(Bind)]);
         }
     }
+
+    // [NotNull] and [MaybeNull] are left out because they describe outputs, not accepted inputs.
+    private static ParameterNullability WithInputContract(ParameterNullability declared, ICustomAttributeProvider input) =>
+        input.IsDefined(typeof(DisallowNullAttribute), inherit: false) ? declared with { IsNullable = false }
+        : input.IsDefined(typeof(AllowNullAttribute), inherit: false) ? declared with { IsNullable = true }
+        : declared;
 
     private static byte[] NullableFlags(ICustomAttributeProvider annotated, MemberInfo? scope)
     {

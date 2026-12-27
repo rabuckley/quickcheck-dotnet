@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -32,6 +33,12 @@ public sealed class GeneratorResolverTests
     public sealed class Chain(Chain next)
     {
         public Chain Next { get; } = next;
+    }
+
+    public sealed class Asymmetric<T>([DisallowNull] string? refused, [AllowNull] string accepted)
+    {
+        public string? Refused { get; } = refused;
+        public string? Accepted { get; } = accepted;
     }
 
     public abstract class GenericTests<T>
@@ -138,6 +145,7 @@ public sealed class GeneratorResolverTests
             Dictionary<int?, string> nullableKeys) =>
             _ = (set, setInterface, readOnlySet, dictionary, nullableValues, nullableKeys);
         public void Nullable_keys(Dictionary<int?, string> keyed) => _ = keyed;
+        public void Input_contracts(Asymmetric<string?> value) => _ = value;
         public void Endless(Chain chain) => _ = chain;
         public void Abstract(Shape shape) => _ = shape;
         public void Ambiguous(TwoConstructors value) => _ = value;
@@ -449,6 +457,20 @@ public sealed class GeneratorResolverTests
         Assert.Contains(cycles, static cycle => Depth(cycle) > 1);
 
         static int Depth(Cycle cycle) => 1 + (cycle.Edges.Count == 0 ? 0 : cycle.Edges.Keys.Max(Depth));
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithInputNullabilityAttributes_ShouldGenerateWhatTheMemberAccepts()
+    {
+        // Arrange
+        var arguments = Arguments(nameof(Samples.Input_contracts));
+
+        // Act
+        var samples = arguments.Sample(count: 200, seed: 26).Select(static a => (Asymmetric<string?>)a.Values[0]!).ToList();
+
+        // Assert
+        Assert.All(samples, static s => Assert.NotNull(s.Refused));
+        Assert.Contains(samples, static s => s.Accepted is null);
     }
 
     [Fact]
