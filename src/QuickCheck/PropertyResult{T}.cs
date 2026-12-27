@@ -18,16 +18,23 @@ public sealed class PropertyResult<T>
     /// <summary>Gets the outcome of the check.</summary>
     public required PropertyOutcome Outcome { get; init; }
 
-    /// <summary>Gets the seed the examples were generated from.</summary>
+    internal FailureStoreStatus StoreStatus { get; init; }
+
+    /// <summary>
+    /// Gets the seed for fresh examples, or the token's seed for a replay or saved failure.
+    /// </summary>
     public required ulong Seed { get; init; }
 
     /// <summary>
-    /// Gets the number of examples that passed, or, when the check stopped on an example, the
-    /// number that passed before that one.
+    /// Counts passes during fresh generation or <see cref="CheckOptions.Replay"/>.
+    /// It excludes pinned examples and retries from <see cref="CheckOptions.FailureStore"/>.
     /// </summary>
     public required int TestsRun { get; init; }
 
-    /// <summary>Gets the number of examples discarded by assumptions and filters.</summary>
+    /// <summary>
+    /// Counts discards by assumptions and filters during fresh generation or
+    /// <see cref="CheckOptions.Replay"/>. It excludes pinned examples and saved failures.
+    /// </summary>
     public required int Discards { get; init; }
 
     /// <summary>The number of explicit examples that were checked and passed.</summary>
@@ -73,10 +80,9 @@ public sealed class PropertyResult<T>
     public ShrinkLimit ShrinkLimit { get; init; }
 
     /// <summary>
-    /// Gets what the passed examples reported through <see cref="Property.Classify"/>,
-    /// <see cref="Property.Collect"/> and <see cref="Property.Cover"/>: whatever had accumulated by
-    /// the time the check ended, so a falsified or exhausted check carries the statistics of the
-    /// examples that passed before it stopped.
+    /// Gets the <see cref="Property.Classify"/>, <see cref="Property.Collect"/> and
+    /// <see cref="Property.Cover"/> statistics for the passes in <see cref="TestsRun"/>,
+    /// even when the check fails or gives up.
     /// </summary>
     public PropertyStatistics Statistics { get; init; } = PropertyStatistics.Empty;
 
@@ -193,7 +199,15 @@ public sealed class PropertyResult<T>
                 break;
 
             case PropertyOutcome.Falsified:
-                report.Append($"Falsified after {TestsRun + 1} tests and {Shrinks} shrinks (seed {Seed}).");
+                if (StoreStatus.ReplayedPath is not null)
+                {
+                    report.Append($"Falsified by a saved example after {Shrinks} shrinks (seed {Seed}).");
+                }
+                else
+                {
+                    report.Append($"Falsified after {TestsRun + 1} tests and {Shrinks} shrinks (seed {Seed}).");
+                }
+
                 AppendDiscardedExamples(report);
                 report.AppendLine();
                 report.Append("  Minimal counterexample: ");
@@ -222,9 +236,17 @@ public sealed class PropertyResult<T>
                 break;
 
             case PropertyOutcome.GenerationFailed:
-                report.Append($"A generator failed after {TestsRun} tests");
-                AppendExplicitExamples(report);
-                AppendDiscards(report);
+                if (StoreStatus.ReplayedPath is not null)
+                {
+                    report.Append("A generator failed while replaying a saved example");
+                }
+                else
+                {
+                    report.Append($"A generator failed after {TestsRun} tests");
+                    AppendExplicitExamples(report);
+                    AppendDiscards(report);
+                }
+
                 report.Append($" (seed {Seed}).");
                 AppendDiscardedExamples(report);
                 AppendException(report, GenerationException);
@@ -246,6 +268,17 @@ public sealed class PropertyResult<T>
             {
                 report.Append(" (temporarily remove the pinned examples)");
             }
+        }
+
+        if (StoreStatus.ReplayedPath is { } path)
+        {
+            report.AppendLine();
+            report.Append("  Replayed from: ").Append(path);
+        }
+        else if (StoreStatus.WriteErrorPath is { } failedPath)
+        {
+            report.AppendLine();
+            report.Append("  Could not save the replay token to ").Append(failedPath);
         }
 
         return report.ToString();

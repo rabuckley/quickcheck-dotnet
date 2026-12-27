@@ -12,11 +12,9 @@ public sealed record CheckOptions
     public static CheckOptions Default { get; } = new();
 
     /// <summary>
-    /// Gets the number of generated examples that must pass before the property is reported as
-    /// passed. When <see cref="MinDuration"/> or <see cref="CoverageConfidence"/> is set it is the
-    /// fewest that must pass; the check may run longer. Examples pinned with
-    /// <see cref="Property{T}.Example"/> are checked on top of this count rather than out of it. The
-    /// default is 100.
+    /// Gets the number of fresh examples that must pass. The default is 100.
+    /// Pinned examples and saved failures do not count. <see cref="MinDuration"/>
+    /// and <see cref="CoverageConfidence"/> can extend the run.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">
     /// The value is less than or equal to zero.
@@ -32,21 +30,15 @@ public sealed record CheckOptions
     } = 100;
 
     /// <summary>
-    /// Gets the shortest time to keep generating examples for. Once <see cref="RunCount"/> examples
-    /// have passed, the check carries on until this much time is up and passes on the next example
-    /// that does. The default, <see cref="TimeSpan.Zero"/>, ends it at <see cref="RunCount"/>.
+    /// Gets the minimum time to spend generating and checking fresh examples.
+    /// The timer starts after pinned examples and saved failures. It does not limit
+    /// shrinking. The default, <see cref="TimeSpan.Zero"/>, adds no time to the run.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// The clock decides how many examples of the sequence are checked, never what they are, so a
-    /// failure replays from its token as usual. The time starts after the examples pinned with
-    /// <see cref="Property{T}.Example"/> and does not limit shrinking.
-    /// </para>
-    /// <para>
-    /// When <see cref="CoverageConfidence"/> is set, the check also carries on until a look has found
-    /// every requirement met. A check stops waiting for the time once it has drawn 1,000,000,000
-    /// examples, because a <see cref="QuickCheck.Replay"/> token has to be able to number them.
-    /// </para>
+    /// The run ends successfully on the first pass that meets the time requirement,
+    /// <see cref="RunCount"/> and any <see cref="CoverageConfidence"/> requirements.
+    /// After 1,000,000,000 draws, QuickCheck ignores the time requirement.
+    /// Timing changes how many examples run but preserves the sequence for replay.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// The value is negative.
@@ -62,10 +54,9 @@ public sealed record CheckOptions
     }
 
     /// <summary>
-    /// Gets the seed that examples are generated from, or <see langword="null"/> to choose a fresh
-    /// seed for each check. The same seed and options always generate the same examples, although
-    /// with <see cref="MinDuration"/> the clock decides how many of them are checked. The seed used
-    /// is reported in <see cref="PropertyResult{T}.Seed"/>.
+    /// Gets the seed for fresh examples. Use <see langword="null"/> for a new seed
+    /// per check. The same seed repeats the sequence. <see cref="FailureStore"/>
+    /// and <see cref="Replay"/> use each token's seed. See <see cref="PropertyResult{T}.Seed"/>.
     /// </summary>
     public ulong? Seed { get; init; }
 
@@ -77,6 +68,19 @@ public sealed record CheckOptions
     /// examples unchecked.
     /// </summary>
     public Replay? Replay { get; init; }
+
+    /// <summary>
+    /// Saves tokens for generated counterexamples and generator failures.
+    /// QuickCheck skips the store by default (<see langword="null"/>) and on <see cref="Replay"/>.
+    /// </summary>
+    /// <remarks>
+    /// After pinned examples, QuickCheck retries tokens in ordinal file name order
+    /// with the current generator, even with a fixed <see cref="Seed"/>. It tries to delete
+    /// the token after a pass or discard. On failure it shrinks any counterexample and reports
+    /// the original token. Retries do not affect <see cref="RunCount"/>, <see cref="MinDuration"/>,
+    /// discard limits or statistics.
+    /// </remarks>
+    public FailureStore? FailureStore { get; init; }
 
     /// <summary>
     /// Gets the number of discarded examples tolerated for each example that must pass, before the

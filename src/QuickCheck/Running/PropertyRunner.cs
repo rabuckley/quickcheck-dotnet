@@ -3,12 +3,6 @@ using QuickCheck.Choices;
 
 namespace QuickCheck.Running;
 
-/// <summary>
-/// The check loop shared by <see cref="Property{T}"/> and <see cref="AsyncProperty{T}"/>: drains
-/// the explicit examples, then generates examples, runs the body on each, and shrinks the first
-/// generated failure. It is written against an asynchronous body so that a synchronous property
-/// completes without ever yielding.
-/// </summary>
 internal sealed class PropertyRunner<T>
 {
     // Run numbers are ints, and a fast body under a long MinDuration would overflow them in under
@@ -70,7 +64,9 @@ internal sealed class PropertyRunner<T>
     {
         if (options.Replay is { } replay)
         {
-            return await CheckSingleAsync(replay, options, cancellationToken).ConfigureAwait(false);
+            return await CheckSingleAsync(
+                replay, ExplicitExampleCounts.None, default, options, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         var seed = options.Seed ?? (ulong)Random.Shared.NextInt64();
@@ -110,8 +106,24 @@ internal sealed class PropertyRunner<T>
             }
         }
 
-        // Started after the explicit examples, which come on top of MinDuration as they do of
-        // RunCount.
+        if (options.FailureStore is { } store)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var saved in store.Read())
+            {
+                var status = new FailureStoreStatus(ReplayedPath: store.PathFor(saved));
+                var result = await CheckSingleAsync(
+                    saved, explicitExamples, status, options, cancellationToken)
+                    .ConfigureAwait(false);
+                if (result.IsFalsified || result.IsGenerationFailed)
+                {
+                    return result;
+                }
+
+                store.Forget(saved);
+            }
+        }
+
         var started = _timeProvider.GetTimestamp();
 
         // With a minimum duration or a coverage confidence the loop has no fixed length: it ends when
@@ -183,25 +195,29 @@ internal sealed class PropertyRunner<T>
                     break;
 
                 case ExampleRun<T>.Failed failure:
+                    var token = new Replay(seed, run);
                     return await FalsifyAsync(
                         failure,
-                        new Replay(seed, run),
+                        token,
                         passed,
                         discards,
                         explicitExamples,
                         Snapshot(),
+                        options.FailureStore?.Save(token) ?? default,
                         options,
                         cancellationToken).ConfigureAwait(false);
 
                 case ExampleRun<T>.GenerationFailed generationFailure:
+                    var failedDraw = new Replay(seed, run);
                     return PropertyResult.GenerationFailed<T>(
                         seed,
                         passed,
                         discards,
                         explicitExamples,
-                        new Replay(seed, run),
+                        failedDraw,
                         generationFailure.Exception,
-                        Snapshot());
+                        Snapshot(),
+                        options.FailureStore?.Save(failedDraw) ?? default);
 
                 default:
                     throw new UnreachableException();
@@ -223,7 +239,11 @@ internal sealed class PropertyRunner<T>
     }
 
     private async ValueTask<PropertyResult<T>> CheckSingleAsync(
-        Replay replay, CheckOptions options, CancellationToken cancellationToken)
+        Replay replay,
+        ExplicitExampleCounts explicitExamples,
+        FailureStoreStatus status,
+        CheckOptions options,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -241,26 +261,28 @@ internal sealed class PropertyRunner<T>
                 replay,
                 testsRun: 0,
                 discards: 0,
-                ExplicitExampleCounts.None,
+                explicitExamples,
                 PropertyStatistics.Empty,
+                status,
                 options,
                 cancellationToken).ConfigureAwait(false),
             ExampleRun<T>.Passed passed => PropertyResult.Passed<T>(
                 replay.Seed,
                 testsRun: 1,
                 discards: 0,
-                ExplicitExampleCounts.None,
+                explicitExamples,
                 SingleExampleStatistics(passed.Statistics)),
             ExampleRun<T>.GenerationFailed generationFailure => PropertyResult.GenerationFailed<T>(
                 replay.Seed,
                 testsRun: 0,
                 discards: 0,
-                ExplicitExampleCounts.None,
+                explicitExamples,
                 replay,
                 generationFailure.Exception,
-                PropertyStatistics.Empty),
+                PropertyStatistics.Empty,
+                status),
             ExampleRun<T>.Discarded => PropertyResult.Exhausted<T>(
-                replay.Seed, testsRun: 0, discards: 1, ExplicitExampleCounts.None, PropertyStatistics.Empty),
+                replay.Seed, testsRun: 0, discards: 1, explicitExamples, PropertyStatistics.Empty),
             _ => throw new UnreachableException()
         };
 
@@ -279,6 +301,7 @@ internal sealed class PropertyRunner<T>
         int discards,
         ExplicitExampleCounts explicitExamples,
         PropertyStatistics statistics,
+        FailureStoreStatus status,
         CheckOptions options,
         CancellationToken cancellationToken)
     {
@@ -296,7 +319,8 @@ internal sealed class PropertyRunner<T>
             outcome.Attempts,
             outcome.Shrinks,
             outcome.Limit,
-            statistics);
+            statistics,
+            status);
     }
 
     // The body may have changed the value it ran on, so this draws the value again.

@@ -2,6 +2,8 @@ using QuickCheck.Running;
 
 namespace QuickCheck;
 
+internal readonly record struct FailureStoreStatus(string? ReplayedPath = null, string? WriteErrorPath = null);
+
 /// <summary>
 /// Creates the <see cref="PropertyResult{T}"/> for each way a check can end.
 /// </summary>
@@ -39,12 +41,6 @@ internal static class PropertyResult
         Statistics = statistics
     };
 
-    /// <summary>
-    /// The result of a generator throwing on a freshly drawn choice sequence, which ends the check
-    /// without the property being checked on that example. It carries a
-    /// <see cref="PropertyResult{T}.Replay"/> because the seed and run number that drew the
-    /// sequence draw it again, and no counterexample because no value was produced.
-    /// </summary>
     public static PropertyResult<T> GenerationFailed<T>(
         ulong seed,
         int testsRun,
@@ -52,7 +48,8 @@ internal static class PropertyResult
         ExplicitExampleCounts explicitExamples,
         Replay replay,
         Exception exception,
-        PropertyStatistics statistics) => new()
+        PropertyStatistics statistics,
+        FailureStoreStatus status) => new()
     {
         Outcome = PropertyOutcome.GenerationFailed,
         Seed = seed,
@@ -62,6 +59,7 @@ internal static class PropertyResult
         ExplicitExamplesDiscarded = explicitExamples.Discarded,
         Statistics = statistics,
         Replay = replay,
+        StoreStatus = status,
         GenerationException = exception
     };
 
@@ -92,7 +90,8 @@ internal static class PropertyResult
         int shrinkAttempts,
         int shrinks,
         ShrinkLimit shrinkLimit,
-        PropertyStatistics statistics) => new()
+        PropertyStatistics statistics,
+        FailureStoreStatus status) => new()
     {
         Outcome = PropertyOutcome.Falsified,
         Seed = seed,
@@ -106,6 +105,7 @@ internal static class PropertyResult
         Replay = replay,
         ShrinkAttempts = shrinkAttempts,
         Shrinks = shrinks,
+        StoreStatus = status,
         ShrinkLimit = shrinkLimit
     };
 
