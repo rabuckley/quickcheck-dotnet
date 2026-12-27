@@ -4,11 +4,8 @@ using System.Runtime.CompilerServices;
 
 namespace QuickCheck.Xunit;
 
-/// <summary>
-/// Where a parameter accepts null, after substituting its declaring type's arguments.
-/// For example, the constructor of Box&lt;string&gt; and Box&lt;string?&gt; is the same at
-/// runtime. Only the enclosing parameter tells us which annotation to use for T.
-/// </summary>
+// Box<string> and Box<string?> are the same type at runtime, so whether T accepts null has to come
+// from the declaration that uses Box.
 internal sealed record ParameterNullability(
     bool IsNullable,
     ParameterNullability? ElementType,
@@ -22,6 +19,19 @@ internal sealed record ParameterNullability(
             definition.ParameterType, NullableFlags(definition, method), DeclaringType(parameter.Member, reflectedType));
 
         return WithInputContract(declared, definition);
+    }
+
+    public static ParameterNullability Create(MemberInfo member, ParameterNullability? reflectedType)
+    {
+        var definition = Definition(member);
+        var declared = Bind(
+            StaticMember.ValueType(definition),
+            NullableFlags(definition, definition.DeclaringType),
+            DeclaringType(member, reflectedType));
+
+        return WithInputContract(
+            declared,
+            definition is PropertyInfo { SetMethod: { } setter } ? setter.GetParameters()[^1] : definition);
     }
 
     private static MemberInfo Definition(MemberInfo member) =>

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -347,27 +348,51 @@ internal sealed class GeneratorResolver
         try
         {
             var arguments = constructor.GetParameters()
-                .Select(parameter =>
+                .Select(parameter => ForMember(
+                    type, parameter.Name!, parameter.ParameterType, () => ForParameterCore(parameter, nullability)))
+                .ToArray();
+
+            var required = RequiredMembers(type, constructor);
+            var requiredValues = required
+                .Select(member =>
                 {
-                    try
-                    {
-                        return GeneratorReflection.Box(parameter.ParameterType, ForParameterCore(parameter, nullability));
-                    }
-                    catch (PropertyDefinitionException exception)
-                    {
-                        throw new PropertyDefinitionException(
-                            $"in {TypeName(type)}, member '{parameter.Name}' ({TypeName(parameter.ParameterType)}): {exception.Message}");
-                    }
+                    var memberType = StaticMember.ValueType(member);
+
+                    return ForMember(
+                        type, member.Name, memberType,
+                        () => ResolveTyped(memberType, ParameterNullability.Create(member, nullability)));
                 })
                 .ToArray();
 
-            return GeneratorReflection.Construct(type, constructor, arguments);
+            return GeneratorReflection.Construct(type, constructor, arguments, required, requiredValues);
         }
         finally
         {
             _ancestors.RemoveAt(_ancestors.Count - 1);
         }
     }
+
+    private static Generator<object?> ForMember(Type declaringType, string name, Type type, Func<object> resolve)
+    {
+        try
+        {
+            return GeneratorReflection.Box(type, resolve());
+        }
+        catch (PropertyDefinitionException exception)
+        {
+            throw new PropertyDefinitionException(
+                $"in {TypeName(declaringType)}, member '{name}' ({TypeName(type)}): {exception.Message}");
+        }
+    }
+
+    // Reordering a type's declarations must not change the values a seed generates.
+    private static MemberInfo[] RequiredMembers(Type type, ConstructorInfo constructor) =>
+        constructor.IsDefined(typeof(SetsRequiredMembersAttribute))
+            ? []
+            : [.. type.GetMembers(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+                .Where(static member => member is PropertyInfo or FieldInfo
+                    && member.IsDefined(typeof(RequiredMemberAttribute), inherit: false))
+                .OrderBy(static member => member.Name, StringComparer.Ordinal)];
 
     // Node<T> can contain Node<T[]>, which never repeats a closed type, so this counts the generic
     // definition too. It skips Box<Box<int>> when the type is Box<int>, because that nesting is finite.
