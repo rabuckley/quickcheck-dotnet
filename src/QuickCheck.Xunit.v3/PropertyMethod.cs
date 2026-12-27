@@ -38,29 +38,15 @@ internal sealed class PropertyMethod
 
     public static PropertyMethod Create(MethodInfo method, PropertyDefinition definition)
     {
-        try
-        {
-            var parameters = method.GetParameters();
-            var names = Array.ConvertAll(parameters, static parameter => parameter.Name!);
+        var parameters = method.GetParameters();
+        var names = Array.ConvertAll(parameters, static parameter => parameter.Name!);
 
-            return new PropertyMethod(
-                method,
-                ArgumentsGenerator(method, parameters, names, definition.Generators),
-                ExplicitExamples(method, parameters, names),
-                definition.Options);
-        }
-        catch (PropertyDefinitionException exception)
-        {
-            throw new PropertyDefinitionException($"{Describe(method)}: {exception.Message}", exception);
-        }
+        return new PropertyMethod(
+            method,
+            ArgumentsGenerator(method, parameters, names, definition.Generators),
+            ExplicitExamples(method, parameters, names),
+            definition.Options);
     }
-
-    /// <summary>
-    /// How a property method is named at the head of every message about it,
-    /// so a failure at discovery says which method it is about.
-    /// </summary>
-    public static string Describe(MethodInfo method) =>
-        $"[Property] method {method.DeclaringType!.Name}.{method.Name}";
 
     public Task<PropertyResult<PropertyArguments>> CheckAsync(
         object? testClassInstance, CancellationToken cancellationToken) =>

@@ -23,7 +23,7 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
 
         var details = TestIntrospectionHelper.GetTestCaseDetails(discoveryOptions, testMethod, factAttribute);
 
-        string? error = null;
+        string? problem = null;
         var definition = new PropertyDefinition(CheckOptions.Default);
 
         try
@@ -31,7 +31,7 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
             if (factAttribute is not PropertyAttribute attribute)
             {
                 throw new PropertyDefinitionException(
-                    $"{PropertyMethod.Describe(testMethod.Method)}: {nameof(PropertyDiscoverer)} requires a "
+                    $"{nameof(PropertyDiscoverer)} requires a "
                     + $"[Property] attribute but was given {factAttribute.GetType().Name}.");
             }
 
@@ -41,7 +41,7 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
             if (definition.Options.Replay is not null && testMethod.Method.IsDefined(typeof(ExampleAttribute), inherit: true))
             {
                 throw new PropertyDefinitionException(
-                    $"{PropertyMethod.Describe(testMethod.Method)}: Replay checks only the example its token "
+                    "Replay checks only the example its token "
                     + "names, so the [Example] pins on this method would never be checked. Keep one or the other.");
             }
 
@@ -51,20 +51,20 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
             // method again.
             _ = PropertyMethod.Create(testMethod.Method, definition);
         }
-        catch (PropertyDefinitionException exception)
+        catch (Exception exception) when (exception
+            is PropertyDefinitionException or ArgumentOutOfRangeException or FormatException)
         {
-            // Already names the method.
-            error = exception.Message;
-        }
-        catch (Exception exception) when (exception is ArgumentOutOfRangeException or FormatException)
-        {
-            error = $"{PropertyMethod.Describe(testMethod.Method)}: {exception.Message}";
+            problem = exception.Message;
         }
         catch (Exception exception)
         {
-            error = $"{PropertyMethod.Describe(testMethod.Method)}: "
-                + $"validating the property threw {exception.GetType().Name}: {exception.Message}";
+            problem = $"validating the property threw {exception.GetType().Name}: {exception.Message}";
         }
+
+        var method = testMethod.Method;
+        var error = problem is null
+            ? null
+            : $"[Property] method {method.DeclaringType!.Name}.{method.Name}: {problem}";
 
         var testCase = new PropertyTestCase(
             details.ResolvedTestMethod,
