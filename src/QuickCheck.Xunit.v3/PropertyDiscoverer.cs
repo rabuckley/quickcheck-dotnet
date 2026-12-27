@@ -36,7 +36,7 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
             }
 
             definition = definition with { Generators = attribute.Generators, Formatters = attribute.Formatters };
-            definition = definition with { Options = attribute.ToCheckOptions() };
+            definition = definition with { Options = attribute.ToCheckOptions(testMethod) };
 
             if (definition.Options.Replay is not null && ExplicitExamples.AreDefined(testMethod.Method))
             {

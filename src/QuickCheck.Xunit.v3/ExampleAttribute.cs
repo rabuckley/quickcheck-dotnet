@@ -7,7 +7,7 @@ namespace QuickCheck.Xunit;
 /// </summary>
 /// <remarks>
 /// <para>
-/// QuickCheck runs explicit examples before generating fresh examples.
+/// QuickCheck runs explicit examples before saved failures and fresh examples.
 /// They do not count towards <see cref="PropertyAttribute.RunCount"/>.
 /// The test output shows how many examples <see cref="Property.Assume"/> discarded.
 /// QuickCheck stops at the first failure and reports it without shrinking.

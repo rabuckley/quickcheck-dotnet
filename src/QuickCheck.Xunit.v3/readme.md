@@ -8,6 +8,7 @@ Requires xunit.v3 4.0.0 or later.
 - [Writing properties](#writing-properties)
 - [Where generators come from](#where-generators-come-from)
 - [Settings](#settings)
+  - [Remembering failures](#remembering-failures)
 - [Reports](#reports)
 
 ## Install
@@ -123,8 +124,9 @@ public sealed class AccountTests
 | ------------------- | --------- | -------------------------------------------------------------------------------------------------- |
 | `RunCount`          | 100       | Examples to try before passing.                                                                    |
 | `MinDuration`       | 0         | Keeps generating examples for at least this many milliseconds. A `Timeout` must be longer. |
-| `Seed`              | random    | Fixes the example sequence.                                                                        |
+| `Seed`              | random    | Fixes the sequence of fresh examples.                                                              |
 | `Replay`            | none      | Runs only the example named by a token such as `"3468194371:11"`. Incompatible with [explicit examples](#explicit-examples). |
+| `FailureStoreDirectory` | none   | [Remembers failures](#remembering-failures) across runs in this directory.                        |
 | `MaxDiscardRatio`   | 10        | Discards allowed per passed example before the test fails as exhausted.                            |
 | `MaxShrinkAttempts` | 10,000    | Candidates the shrinker may try; 0 disables shrinking.                                             |
 | `MaxShrinkWork`     | 5,000,000 | Total choices shrinking may replay.                                                                |
@@ -132,6 +134,14 @@ public sealed class AccountTests
 | `MaxReportedItems`  | 100       | Items the report prints of each collection before it leaves out the rest.                          |
 | `Generators`        | none      | A type whose public static `Generator<T>` members supply generators by type.                       |
 | `Formatters`        | none      | A type whose public static `ReportFormatters` member chooses how arguments print; see [Reports](#reports). |
+
+### Remembering failures
+
+Set `[Property(FailureStoreDirectory = ".quickcheck")]` to retry failures on the next run, even with a different seed. Relative paths start at `AppContext.BaseDirectory` at discovery, usually the test output folder. Cleaning that folder can remove the store. Use an absolute path to keep it elsewhere.
+
+QuickCheck runs `[Example]` and `[MemberExample]` pins first, then saved examples, then the full `RunCount`. Saved examples do not affect statistics, discard limits or `MinDuration`. `Replay` bypasses the store. Without a directory, QuickCheck performs no store I/O.
+
+Each property has its own ID based on the test assembly's simple name, target framework, target platform and version (when declared), concrete test class, method name and parameter types. Under `v1/<ID hash>/`, an empty `<seed>-<run>.replay` file remembers the original token for a failing example or generator exception. Tokens use the current generator, so generator changes can change the input. QuickCheck removes tokens that pass or discard. To forget a failure, delete its file. Delete the store's `v1` directory to clear all failures.
 
 ## Reports
 
