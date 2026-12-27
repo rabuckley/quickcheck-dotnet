@@ -65,6 +65,8 @@ Falsified after 12 tests and 34 shrinks (seed 3468194371).
   Replay with: new CheckOptions { Replay = Replay.Parse("3468194371:11") }
 ```
 
+What did a passing test exercise? Use `[Property(Diagnostics = true)]` or [enable diagnostics on a check](src/QuickCheck/readme.md#input-diagnostics) to see distributions, empty or zero inputs and what assumptions filtered out.
+
 For more information read the [QuickCheck readme](src/QuickCheck/readme.md) which covers generators, properties, options, replay, and statistics, and the [QuickCheck.Xunit.v3 readme](src/QuickCheck.Xunit.v3/readme.md) which covers `[Property]`, where parameter generators come from, and the attribute's settings.
 
 ## Why property-based testing

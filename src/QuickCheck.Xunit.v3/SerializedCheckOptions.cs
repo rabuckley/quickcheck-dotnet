@@ -24,6 +24,8 @@ internal sealed class SerializedCheckOptions : IXunitSerializable
     {
         ArgumentNullException.ThrowIfNull(info);
 
+        info.AddValue("diag", Options.Diagnostics);
+        info.AddValue("time", Options.MeasureTime);
         info.AddValue("rc", Options.RunCount);
         info.AddValue("md", Options.MinDuration);
         info.AddValue("seed", Options.Seed);
@@ -44,6 +46,8 @@ internal sealed class SerializedCheckOptions : IXunitSerializable
 
         _options = new CheckOptions
         {
+            Diagnostics = info.GetValue<bool?>("diag") ?? false,
+            MeasureTime = info.GetValue<bool?>("time") ?? false,
             RunCount = info.GetValue<int?>("rc") ?? CheckOptions.Default.RunCount,
             MinDuration = info.GetValue<TimeSpan?>("md") ?? CheckOptions.Default.MinDuration,
             Seed = info.GetValue<ulong?>("seed"),

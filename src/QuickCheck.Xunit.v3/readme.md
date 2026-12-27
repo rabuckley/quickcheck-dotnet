@@ -41,6 +41,8 @@ public sealed class EncodingTests
 
 A method may return `void`, `bool`, `Task`, `ValueTask`, `Task<bool>`, or `ValueTask<bool>`. A `bool` result of `false` fails the example and anything else fails by throwing, so ordinary xUnit assertions work. The body may call `Property.Assume` to discard an example and `Property.Classify`, `Label`, `Collect`, and `Cover` to report what it exercised.
 
+To see what a green test exercised, set `[Property(Diagnostics = true)]` and open the passing test's output. With Microsoft Testing Platform you can also use `dotnet test -- --show-live-output on`. To enable this for a group of tests, set `Diagnostics = true` in a [derived property attribute](#reports).
+
 You can also use `Property.ForAll` inside an ordinary `[Fact]` test.
 
 ### Explicit examples
@@ -130,6 +132,8 @@ public sealed class AccountTests
 | `MaxDiscardRatio`   | 10        | Discards allowed per passed example before the test fails as exhausted.                            |
 | `MaxShrinkAttempts` | 10,000    | Candidates the shrinker may try; 0 disables shrinking.                                             |
 | `MaxShrinkWork`     | 5,000,000 | Total choices shrinking may replay.                                                                |
+| `Diagnostics`       | false     | Shows input warnings, distributions and discards by reason. |
+| `MeasureTime`       | false     | Times generation, execution and shrinking independently of input diagnostics. |
 | `CheckCoverage`     | false     | Fails the test when a `Property.Cover` requirement is known to be missed; see [Reports](#reports). |
 | `MaxReportedItems`  | 100       | Items the report prints of each collection before it leaves out the rest.                          |
 | `Generators`        | none      | A type whose public static `Generator<T>` members supply generators by type.                       |
@@ -144,6 +148,8 @@ QuickCheck runs `[Example]` and `[MemberExample]` pins first, then saved example
 Each property has its own ID based on the test assembly's simple name, target framework, target platform and version (when declared), concrete test class, method name and parameter types. Under `v1/<ID hash>/`, an empty `<seed>-<run>.replay` file remembers the original token for a failing example or generator exception. Tokens use the current generator, so generator changes can change the input. QuickCheck removes tokens that pass or discard. To forget a failure, delete its file. Delete the store's `v1` directory to clear all failures.
 
 ## Reports
+
+With `Diagnostics = true`, QuickCheck names inputs by parameter, for example `basket.Items was empty in all 100 passes.` If non-empty baskets reached the body and every one was discarded, the report shows how many. The warnings are advisory and go to ordinary test output. Numeric inputs and enum names can appear in that output. Strings and lists are measured by length. Computed getters are skipped. Values covered by custom formatters count only as non-null.
 
 ```
 Falsified after 12 tests and 34 shrinks (seed 3468194371).

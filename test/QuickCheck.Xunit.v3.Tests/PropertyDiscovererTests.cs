@@ -404,6 +404,8 @@ public sealed class PropertyTestCaseSerializationTests
         {
             RunCount = 7,
             MinDuration = TimeSpan.FromSeconds(20),
+            Diagnostics = true,
+            MeasureTime = true,
             Seed = 9,
             Replay = new Replay(9, 3),
             MaxDiscardRatio = 3,

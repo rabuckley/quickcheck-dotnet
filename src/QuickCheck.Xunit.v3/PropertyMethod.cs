@@ -33,14 +33,13 @@ internal sealed class PropertyMethod
     {
         ValidateMethod(method);
         var parameters = method.GetParameters();
-        var names = Array.ConvertAll(parameters, static parameter => parameter.Name!);
         var (generators, notes) = GeneratorResolver.ForParameters(parameters, definition.Generators, method.DeclaringType!);
 
         return new PropertyMethod(
             method,
-            Generate.Sequence(generators).Select(values => new PropertyArguments(names, values)),
+            Generate.Sequence(generators).Select(values => new PropertyArguments(parameters, values)),
             notes,
-            ExplicitExamples.Read(method, parameters, names),
+            ExplicitExamples.Read(method, parameters),
             ResolvedOptions(definition));
     }
 
