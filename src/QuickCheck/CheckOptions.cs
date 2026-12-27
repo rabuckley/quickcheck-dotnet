@@ -147,4 +147,18 @@ public sealed record CheckOptions
             field = value;
         }
     } = 5_000_000;
+
+    /// <summary>
+    /// Gets the options that control how the report prints a counterexample. The default is
+    /// <see cref="ReportOptions.Default"/>.
+    /// </summary>
+    public ReportOptions Report
+    {
+        get;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            field = value;
+        }
+    } = ReportOptions.Default;
 }

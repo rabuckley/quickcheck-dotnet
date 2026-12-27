@@ -2,74 +2,53 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Runtime.ExceptionServices;
 
 namespace QuickCheck.Xunit;
 
-/// <summary>
-/// A validated <see cref="PropertyAttribute"/> method together with the
-/// generator for its argument list and any <see cref="ExampleAttribute"/>
-/// pins, ready to be turned into an <see cref="AsyncProperty{T}"/> over an
-/// instance of the test class.
-/// </summary>
-/// <remarks>
-/// Hidden from stack traces so that the frames between the test method and the core's body adapter
-/// neither clutter the trace xUnit prints nor count as the frame a failure came through.
-/// </remarks>
 [StackTraceHidden]
 internal sealed class PropertyMethod
 {
     private readonly MethodInfo _method;
     private readonly PropertyArguments[] _examples;
+    private readonly CheckOptions _options;
 
-    private PropertyMethod(MethodInfo method, Generator<PropertyArguments> arguments, PropertyArguments[] examples)
+    private PropertyMethod(
+        MethodInfo method,
+        Generator<PropertyArguments> arguments,
+        PropertyArguments[] examples,
+        CheckOptions options)
     {
         _method = method;
         _examples = examples;
+        _options = options;
         Arguments = arguments;
     }
 
     public Generator<PropertyArguments> Arguments { get; }
 
-    /// <summary>
-    /// Validates the method's shape, resolves a generator for every parameter,
-    /// and reads and checks its <see cref="ExampleAttribute"/> pins.
-    /// </summary>
-    /// <param name="method">The property method.</param>
-    /// <param name="generators">
-    /// The <see cref="PropertyAttribute.Generators"/> type, if any.
-    /// </param>
-    /// <exception cref="PropertyDefinitionException">
-    /// The method cannot be run as a property; the message says why.
-    /// </exception>
-    public static PropertyMethod Create(MethodInfo method, Type? generators)
+    public static PropertyMethod Create(MethodInfo method, PropertyDefinition definition)
     {
-        try
-        {
-            var parameters = method.GetParameters();
-            var names = Array.ConvertAll(parameters, static parameter => parameter.Name!);
+        var parameters = method.GetParameters();
+        var names = Array.ConvertAll(parameters, static parameter => parameter.Name!);
 
-            return new PropertyMethod(
-                method,
-                ArgumentsGenerator(method, parameters, names, generators),
-                ExplicitExamples(method, parameters, names));
-        }
-        catch (PropertyDefinitionException exception)
-        {
-            throw new PropertyDefinitionException($"{Describe(method)}: {exception.Message}", exception);
-        }
+        return new PropertyMethod(
+            method,
+            ArgumentsGenerator(method, parameters, names, definition.Generators),
+            ExplicitExamples(method, parameters, names),
+            ResolvedOptions(definition));
     }
 
-    /// <summary>
-    /// How a property method is named at the head of every message about it,
-    /// so a failure at discovery says which method it is about.
-    /// </summary>
-    public static string Describe(MethodInfo method) =>
-        $"[Property] method {method.DeclaringType!.Name}.{method.Name}";
+    public Task<PropertyResult<PropertyArguments>> CheckAsync(
+        object? testClassInstance, CancellationToken cancellationToken) =>
+        ToProperty(testClassInstance).CheckAsync(_options, cancellationToken);
 
-    public AsyncProperty<PropertyArguments> ToProperty(object? testClassInstance)
+    private AsyncProperty<PropertyArguments> ToProperty(object? testClassInstance)
     {
-        var property = Property.ForAll(Arguments, arguments => InvokeAsync(testClassInstance, arguments.Values));
+        // A method declared as Task may hand back a Task<bool> whose result is not a verdict.
+        var returnType = _method.ReturnType;
+        var property = returnType == typeof(void) || returnType == typeof(Task) || returnType == typeof(ValueTask)
+            ? Property.ForAll(Arguments, Run)
+            : Property.ForAll(Arguments, Holds);
 
         foreach (var example in _examples)
         {
@@ -77,7 +56,35 @@ internal sealed class PropertyMethod
         }
 
         return property;
+
+        [StackTraceHidden]
+        Task Run(PropertyArguments arguments) => Invoke(testClassInstance, arguments) switch
+        {
+            null => Task.CompletedTask,
+            Task task => task,
+            ValueTask task => task.AsTask(),
+            _ => throw new UnreachableException()
+        };
+
+        [StackTraceHidden]
+        Task<bool> Holds(PropertyArguments arguments) => Invoke(testClassInstance, arguments) switch
+        {
+            bool holds => Task.FromResult(holds),
+            Task<bool> task => task,
+            ValueTask<bool> task => task.AsTask(),
+            _ => throw new UnreachableException()
+        };
     }
+
+    private static CheckOptions ResolvedOptions(PropertyDefinition definition) =>
+        definition.Options with
+        {
+            Report = definition.Options.Report with { Formatters = ReportFormattersFor(definition.Formatters) }
+        };
+
+    private static ReportFormatters ReportFormattersFor(Type? formatters) =>
+        (formatters is null ? ReportFormatters.Empty : FormattersResolver.Resolve(formatters))
+            .Add<PropertyArguments>(static (arguments, context) => arguments.Format(context.Format));
 
     private static Generator<PropertyArguments> ArgumentsGenerator(
         MethodInfo method,
@@ -126,19 +133,6 @@ internal sealed class PropertyMethod
             .Select(values => new PropertyArguments(names, values));
     }
 
-    /// <summary>
-    /// Reads the method's <see cref="ExampleAttribute"/> pins, checks each
-    /// against the parameter list, and orders them by the text a report would
-    /// print them as.
-    /// </summary>
-    /// <remarks>
-    /// Validating here rather than at the point of use means a malformed pin is
-    /// reported at discovery, on the test's own node, like any other way of
-    /// writing a property wrong. Ordering here is what makes a method whose
-    /// pins fail report the same one everywhere: reflection does not order
-    /// attributes, and only the first failure is reported, so without a key of
-    /// the adapter's own the reported pin would vary by machine and runtime.
-    /// </remarks>
     private static PropertyArguments[] ExplicitExamples(MethodInfo method, ParameterInfo[] parameters, string[] names)
     {
         var attributes = method.GetCustomAttributes<ExampleAttribute>().ToArray();
@@ -218,62 +212,16 @@ internal sealed class PropertyMethod
 
     private static string Plural(int count) => count == 1 ? string.Empty : "s";
 
-    private async Task<bool> InvokeAsync(object? testClassInstance, object?[] arguments)
+    private object? Invoke(object? testClassInstance, PropertyArguments arguments)
     {
-        object? result;
+        var result = _method.Invoke(testClassInstance, BindingFlags.DoNotWrapExceptions, null, arguments.Values, null);
 
-        try
-        {
-            result = _method.Invoke(testClassInstance, arguments);
-        }
-        catch (TargetInvocationException exception) when (exception.InnerException is not null)
-        {
-            ExceptionDispatchInfo.Throw(exception.InnerException);
-            throw;
-        }
-
-        // Dispatch on the declared type rather than the value: Task<bool> derives from Task, so
-        // only the declaration says whether a bool the body hands back is meant as the verdict.
-        var returnType = _method.ReturnType;
-
-        if (returnType == typeof(void))
-        {
-            return true;
-        }
-
-        if (returnType == typeof(bool))
-        {
-            return (bool)result!;
-        }
-
-        if (result is null)
+        if (result is null && _method.ReturnType != typeof(void))
         {
             throw new InvalidOperationException(
-                $"the property returned a null {GeneratorResolver.TypeName(returnType)}, so its body was never awaited.");
+                $"the property returned a null {GeneratorResolver.TypeName(_method.ReturnType)}, so its body was never awaited.");
         }
 
-        if (returnType == typeof(Task<bool>))
-        {
-            return await ((Task<bool>)result).ConfigureAwait(false);
-        }
-
-        if (returnType == typeof(Task))
-        {
-            await ((Task)result).ConfigureAwait(false);
-            return true;
-        }
-
-        if (returnType == typeof(ValueTask<bool>))
-        {
-            return await ((ValueTask<bool>)result).ConfigureAwait(false);
-        }
-
-        if (returnType == typeof(ValueTask))
-        {
-            await ((ValueTask)result).ConfigureAwait(false);
-            return true;
-        }
-
-        throw new UnreachableException("Return type was validated at construction.");
+        return result;
     }
 }

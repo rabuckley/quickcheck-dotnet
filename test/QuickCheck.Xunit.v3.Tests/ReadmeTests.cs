@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using QuickCheck.Xunit.Tests.Harness;
 using Xunit;
@@ -19,6 +20,22 @@ public sealed class ReadmeTests
     public static class Generators
     {
         public static Generator<int> Small => Generate.Between(-10, 10);
+    }
+
+    public static class TestFormatters
+    {
+        public static ReportFormatters All { get; } = ReportFormatters.Empty.Add<int>(static x => $"#{x}");
+    }
+
+    public sealed class FormattedPropertyAttribute : PropertyAttribute
+    {
+        public FormattedPropertyAttribute(
+            [CallerFilePath] string? sourceFilePath = null,
+            [CallerLineNumber] int sourceLineNumber = -1)
+            : base(sourceFilePath, sourceLineNumber)
+        {
+            Formatters = typeof(TestFormatters);
+        }
     }
 
     private static Generator<int> Small { get; } = Generate.Between(-10, 10);
@@ -43,6 +60,17 @@ public sealed class ReadmeTests
         var failed = Assert.Single(messages.OfType<ITestFailed>());
         Assert.Contains("Falsified by an explicit example", failed.Messages[0]);
         Assert.Contains("Counterexample: a = 0, b = 0", failed.Messages[0]);
+    }
+
+    // xUnit runs this itself, because the harness is given its attribute and so cannot show that
+    // xUnit discovers a derived one.
+    [FormattedProperty]
+    public void A_derived_attribute_supplies_formatters(int x)
+    {
+        _ = x;
+        var testCase = Assert.IsType<PropertyTestCase>(TestContext.Current.TestCase);
+        Assert.Equal(typeof(TestFormatters), testCase.Formatters);
+        Assert.EndsWith("ReadmeTests.cs", testCase.SourceFilePath);
     }
 
     [Property]

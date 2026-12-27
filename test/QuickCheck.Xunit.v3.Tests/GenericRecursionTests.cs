@@ -23,7 +23,7 @@ public sealed class GenericRecursionTests
     }
 
     private static Generator<PropertyArguments> Arguments(string method) =>
-        PropertyMethod.Create(typeof(Samples).GetMethod(method)!, typeof(Registry)).Arguments;
+        PropertyMethod.Create(typeof(Samples).GetMethod(method)!, new PropertyDefinition(CheckOptions.Default, typeof(Registry))).Arguments;
 
     [Fact]
     public void GeneratorResolver_WithExpandingGenericArguments_ShouldEndAtNull()

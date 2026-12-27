@@ -23,49 +23,46 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
 
         var details = TestIntrospectionHelper.GetTestCaseDetails(discoveryOptions, testMethod, factAttribute);
 
-        string? error = null;
-        CheckOptions options = CheckOptions.Default;
-        Type? generators = null;
+        string? problem = null;
+        var definition = new PropertyDefinition(CheckOptions.Default);
 
         try
         {
             if (factAttribute is not PropertyAttribute attribute)
             {
                 throw new PropertyDefinitionException(
-                    $"{PropertyMethod.Describe(testMethod.Method)}: {nameof(PropertyDiscoverer)} requires a "
+                    $"{nameof(PropertyDiscoverer)} requires a "
                     + $"[Property] attribute but was given {factAttribute.GetType().Name}.");
             }
 
-            generators = attribute.Generators;
-            options = attribute.ToCheckOptions();
+            definition = definition with { Generators = attribute.Generators, Formatters = attribute.Formatters };
+            definition = definition with { Options = attribute.ToCheckOptions() };
 
-            if (options.Replay is not null && testMethod.Method.IsDefined(typeof(ExampleAttribute), inherit: true))
+            if (definition.Options.Replay is not null && testMethod.Method.IsDefined(typeof(ExampleAttribute), inherit: true))
             {
                 throw new PropertyDefinitionException(
-                    $"{PropertyMethod.Describe(testMethod.Method)}: Replay checks only the example its token "
+                    "Replay checks only the example its token "
                     + "names, so the [Example] pins on this method would never be checked. Keep one or the other.");
             }
 
-            // Validation only: neither the resolved generators nor the explicit
-            // examples can be carried on the test case, which has to survive
-            // serialization into the execution process, so the runner reads the
-            // method again.
-            _ = PropertyMethod.Create(testMethod.Method, generators);
+            // This only validates. The runner calls Create again, because xUnit must be able to
+            // serialize the test case, and generators, examples and formatters cannot be serialized.
+            _ = PropertyMethod.Create(testMethod.Method, definition);
         }
-        catch (PropertyDefinitionException exception)
+        catch (Exception exception) when (exception
+            is PropertyDefinitionException or ArgumentOutOfRangeException or FormatException)
         {
-            // Already names the method.
-            error = exception.Message;
-        }
-        catch (Exception exception) when (exception is ArgumentOutOfRangeException or FormatException)
-        {
-            error = $"{PropertyMethod.Describe(testMethod.Method)}: {exception.Message}";
+            problem = exception.Message;
         }
         catch (Exception exception)
         {
-            error = $"{PropertyMethod.Describe(testMethod.Method)}: "
-                + $"validating the property threw {exception.GetType().Name}: {exception.Message}";
+            problem = $"validating the property threw {exception.GetType().Name}: {exception.Message}";
         }
+
+        var method = testMethod.Method;
+        var error = problem is null
+            ? null
+            : $"[Property] method {method.DeclaringType!.Name}.{method.Name}: {problem}";
 
         var testCase = new PropertyTestCase(
             details.ResolvedTestMethod,
@@ -78,12 +75,11 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
             details.SkipUnless,
             details.SkipWhen,
             TestIntrospectionHelper.GetTraits(testMethod, dataRow: null),
-            sourceFilePath: details.SourceFilePath,
-            sourceLineNumber: details.SourceLineNumber,
-            timeout: details.Timeout,
-            options: options,
-            generators: generators,
-            error: error);
+            details.SourceFilePath,
+            details.SourceLineNumber,
+            details.Timeout,
+            definition,
+            error);
 
         return new([testCase]);
     }

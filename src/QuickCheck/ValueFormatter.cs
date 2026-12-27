@@ -20,10 +20,8 @@ namespace QuickCheck;
 /// </remarks>
 public static class ValueFormatter
 {
-    private const int MaxCollectionItems = 100;
-
     /// <summary>
-    /// The number of nested tuples, collections, pairs and records a value is expanded through
+    /// The number of levels of nested values, such as tuples, collections and records, that print
     /// before the rest prints as <c>…</c>.
     /// </summary>
     public const int MaxDepth = 64;
@@ -32,48 +30,76 @@ public static class ValueFormatter
     /// Renders <paramref name="value"/> as it appears in failure reports.
     /// </summary>
     /// <remarks>
-    /// The output is for people reading a report, not for parsing: its exact text may change
-    /// between versions. Record and <see cref="Memory{T}"/> expansion rely on reflection, so
-    /// under trimming they fall back to the value's own <c>ToString</c>.
+    /// The output is for people reading a report, not for parsing. Its exact text may change
+    /// between versions. Formatting runs with <see cref="CultureInfo.InvariantCulture"/> as the
+    /// current culture. Record and <see cref="Memory{T}"/> expansion rely on reflection, so under
+    /// trimming they can omit members or fall back to the value's own <c>ToString</c>.
     /// </remarks>
-    public static string Format(object? value)
-    {
-        var rendering = new Rendering();
-        rendering.Append(value);
-        return rendering.ToString();
-    }
+    public static string Format(object? value) => Format(value, ReportOptions.Default);
 
     /// <summary>
-    /// One <see cref="Format"/> call: the text so far and the objects currently being expanded,
-    /// so a value that contains itself is recognised and a throw inside a value is confined to it.
+    /// Renders <paramref name="value"/> as it appears in the report of a check whose
+    /// <see cref="CheckOptions.Report"/> is <paramref name="options"/>.
     /// </summary>
+    /// <inheritdoc cref="Format(object?)" path="/remarks"/>
+    public static string Format(object? value, ReportOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+
+        try
+        {
+            var rendering = new Rendering(options);
+            rendering.Append(value);
+            return rendering.ToString();
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+    }
+
     private sealed class Rendering
     {
         private readonly StringBuilder _builder = new();
         private readonly HashSet<object> _ancestors = new(ReferenceEqualityComparer.Instance);
+        private readonly ReportOptions _options;
         private int _depth;
+
+        public Rendering(ReportOptions options)
+        {
+            _options = options;
+        }
 
         public override string ToString() => _builder.ToString();
 
-        public void Append(object? value)
+        public void Append(object? value) => Append(value, _options.Formatters);
+
+        private void Append(object? value, ReportFormatters formatters)
         {
             var start = _builder.Length;
 
             try
             {
-                AppendValue(value);
+                AppendValue(value, formatters);
             }
             catch (Exception exception)
             {
-                // Whatever the value managed to print before throwing is discarded so the
-                // placeholder stands alone rather than completing a half-written expansion.
                 _builder.Length = start;
                 AppendThrew(value?.GetType().Name, exception);
             }
         }
 
-        private void AppendValue(object? value)
+        private void AppendValue(object? value, ReportFormatters formatters)
         {
+            if (value is not null && formatters.Resolve(value) is { } registration)
+            {
+                AppendExpanded(value, container => AppendFormatted(container, registration));
+                return;
+            }
+
             switch (value)
             {
                 case null:
@@ -119,6 +145,10 @@ public static class ValueFormatter
                     _builder.Append(formattable.ToString(format: null, CultureInfo.InvariantCulture));
                     break;
 
+                case ICommandSequence sequence:
+                    AppendExpanded(sequence, AppendCommands);
+                    break;
+
                 case ITuple tuple:
                     AppendExpanded(tuple, AppendTuple);
                     break;
@@ -145,12 +175,6 @@ public static class ValueFormatter
             }
         }
 
-        /// <summary>
-        /// Runs <paramref name="expand"/> with <paramref name="container"/> registered as an
-        /// ancestor of whatever it prints, or prints the cycle or depth placeholder instead.
-        /// The ancestor set tracks reference types only; value types, including recurring
-        /// boxed structs, rely on the depth cap.
-        /// </summary>
         private void AppendExpanded<TContainer>(TContainer container, Action<TContainer> expand)
             where TContainer : notnull
         {
@@ -185,6 +209,70 @@ public static class ValueFormatter
             }
         }
 
+        private void AppendFormatted(object value, ReportFormatters.Registration registration)
+        {
+            var context = new ReportFormatContext(
+                part => Capture(() => Append(part)),
+                replacement => Capture(() => AppendInPlaceOf(value, replacement, registration.Previous)));
+
+            var text = registration.Format(value, context)
+                ?? throw new InvalidOperationException("The formatter returned null.");
+
+            _builder.Append(text);
+        }
+
+        private string Capture(Action append)
+        {
+            var start = _builder.Length;
+            append();
+            var text = _builder.ToString(start, _builder.Length - start);
+            _builder.Length = start;
+            return text;
+        }
+
+        /// <summary>
+        /// Undoes the depth and ancestor entry that <paramref name="value"/> already has, because
+        /// printing the same object again would otherwise give <c>&lt;cycle&gt;</c>.
+        /// </summary>
+        private void AppendInPlaceOf(object value, object? replacement, ReportFormatters formatters)
+        {
+            var wasAncestor = ReferenceEquals(value, replacement) && _ancestors.Remove(value);
+            _depth--;
+
+            try
+            {
+                Append(replacement, formatters);
+            }
+            finally
+            {
+                _depth++;
+
+                if (wasAncestor)
+                {
+                    _ancestors.Add(value);
+                }
+            }
+        }
+
+        private void AppendCommands(ICommandSequence sequence)
+        {
+            if (sequence.Commands.Count == 0)
+            {
+                _builder.Append("[]");
+                return;
+            }
+
+            for (var i = 0; i < sequence.Commands.Count; i++)
+            {
+                if (i > 0)
+                {
+                    _builder.AppendLine();
+                }
+
+                Append(sequence.Commands[i]);
+            }
+        }
+
         private void AppendTuple(ITuple tuple)
         {
             _builder.Append('(');
@@ -211,7 +299,7 @@ public static class ValueFormatter
 
         /// <summary>
         /// Mirrors the record's own <c>Name { Member = value, … }</c> layout, base members first, but
-        /// formats each member with this formatter. A member whose getter throws prints the
+        /// formats each member as the report would. A member whose getter throws prints the
         /// placeholder in its slot so the record's other members still reach the report.
         /// </summary>
         private void AppendRecord(object record)
@@ -248,9 +336,15 @@ public static class ValueFormatter
 
             foreach (var item in items)
             {
-                if (count == MaxCollectionItems)
+                if (count == _options.MaxItems)
                 {
                     _builder.Append(", …");
+
+                    if (KnownCount(items) is { } total && total > count)
+                    {
+                        _builder.Append(' ').Append(total - count).Append(" more");
+                    }
+
                     break;
                 }
 
@@ -319,6 +413,53 @@ public static class ValueFormatter
         {
             return "<Message threw>";
         }
+    }
+
+    /// <summary>
+    /// Reads <c>Count</c> only from arrays and standard collections, because any other <c>Count</c>
+    /// may do the work that the item limit avoids. For example,
+    /// <see cref="System.Text.RegularExpressions.MatchCollection"/> finds every match, and
+    /// <see cref="System.Collections.ObjectModel.ReadOnlyCollection{T}"/> asks the list it wraps.
+    /// </summary>
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2075:MembersOnUnannotatedType",
+        Justification = "If trimming removes the collection interface or its Count property, "
+            + "the report still shows the ellipsis and omits only the 'N more' count.")]
+    private static int? KnownCount(IEnumerable items)
+    {
+        if (items is Array array)
+        {
+            return array.Length;
+        }
+
+        var itemsType = items.GetType();
+
+        if (itemsType.Namespace is not ("System.Collections.Generic"
+            or "System.Collections.Concurrent"
+            or "System.Collections.Frozen"
+            or "System.Collections.Immutable"))
+        {
+            return null;
+        }
+
+        if (items is ICollection collection)
+        {
+            return collection.Count;
+        }
+
+        // HashSet<T>, among others, implements only the generic interfaces.
+        foreach (var type in itemsType.GetInterfaces())
+        {
+            if (type.IsGenericType
+                && (type.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>)
+                    || type.GetGenericTypeDefinition() == typeof(ICollection<>)))
+            {
+                return (int?)type.GetProperty(nameof(ICollection.Count))?.GetValue(items);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

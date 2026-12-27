@@ -8,7 +8,7 @@ namespace QuickCheck;
 /// </summary>
 /// <typeparam name="TModel">The type of the model that stands in for the system during generation.</typeparam>
 /// <typeparam name="TSystem">The type of the system under test.</typeparam>
-public sealed class AsyncCommandSequence<TModel, TSystem>
+public sealed class AsyncCommandSequence<TModel, TSystem> : ICommandSequence
 {
     private readonly Func<TModel> _initialModel;
 
@@ -23,6 +23,8 @@ public sealed class AsyncCommandSequence<TModel, TSystem>
     /// model state that the commands before it produce.
     /// </summary>
     public IReadOnlyList<IAsyncCommand<TModel, TSystem>> Commands { get; }
+
+    IReadOnlyList<object> ICommandSequence.Commands => Commands;
 
     /// <summary>
     /// Asynchronously runs the commands in order, advancing a fresh model after each command.
@@ -120,8 +122,8 @@ public sealed class AsyncCommandSequence<TModel, TSystem>
 
     /// <summary>Returns the commands, one per line.</summary>
     /// <returns>
-    /// Each command formatted as in a failure report, one per line, or <c>[]</c> when the
-    /// sequence is empty.
+    /// The commands as <see cref="ValueFormatter.Format(object?)"/> prints them, or <c>[]</c> when
+    /// the sequence is empty.
     /// </returns>
-    public override string ToString() => CommandSequenceFormat.Format(Commands);
+    public override string ToString() => ValueFormatter.Format(this);
 }
