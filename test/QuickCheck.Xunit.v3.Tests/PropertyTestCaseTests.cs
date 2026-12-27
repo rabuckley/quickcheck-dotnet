@@ -23,6 +23,10 @@ public sealed class PropertyTestCaseTests
 
         public bool Strings_are_short(string s) => s.Length < 3;
 
+        public Task<bool> Task_verdict(string s) => Task.FromResult(Strings_are_short(s));
+
+        public ValueTask<bool> ValueTask_verdict(string s) => ValueTask.FromResult(Strings_are_short(s));
+
         public async Task Async_bodies_fail_after_awaiting(List<int> items)
         {
             await Task.Yield();
@@ -39,6 +43,12 @@ public sealed class PropertyTestCaseTests
         public void Assumes_the_impossible(int x) => Property.Assume(false);
 
         public void Divides(int a, int b) => _ = a / b;
+
+        public async ValueTask Divides_after_awaiting(int a, int b)
+        {
+            await Task.Yield();
+            _ = a / b;
+        }
 
         // Two assertion sites of one exception type: shrinking must not cross from the failure
         // it found (x > 100) to the other one (x < 50).
@@ -94,19 +104,21 @@ public sealed class PropertyTestCaseTests
         Assert.Empty(messages.OfType<ITestPassed>());
     }
 
-    [Fact]
-    public async Task PropertyTestCase_WithFalseReturnOrAsyncBody_ShouldFalsifyAndShrink()
+    [Theory]
+    [InlineData(nameof(Samples.Strings_are_short), "s = \"aaa\"")]
+    [InlineData(nameof(Samples.Task_verdict), "s = \"aaa\"")]
+    [InlineData(nameof(Samples.ValueTask_verdict), "s = \"aaa\"")]
+    [InlineData(nameof(Samples.Async_bodies_fail_after_awaiting), "items = [1001]")]
+    public async Task PropertyTestCase_WithFalseReturnOrAsyncBody_ShouldFalsifyAndShrink(string method, string minimal)
     {
         // Arrange
         var attribute = new PropertyAttribute { Seed = 3 };
 
         // Act
-        var predicate = await TestHost.Run(typeof(Samples), nameof(Samples.Strings_are_short), attribute);
-        var asynchronous = await TestHost.Run(typeof(Samples), nameof(Samples.Async_bodies_fail_after_awaiting), attribute);
+        var messages = await TestHost.Run(typeof(Samples), method, attribute);
 
         // Assert
-        Assert.Contains("Minimal counterexample: s = \"aaa\"", Assert.Single(predicate.OfType<ITestFailed>()).Messages[0]);
-        Assert.Contains("Minimal counterexample: items = [1001]", Assert.Single(asynchronous.OfType<ITestFailed>()).Messages[0]);
+        Assert.Contains($"Minimal counterexample: {minimal}", Assert.Single(messages.OfType<ITestFailed>()).Messages[0]);
     }
 
     [Fact]
@@ -263,6 +275,22 @@ public sealed class PropertyTestCaseTests
         Assert.Contains("Minimal counterexample: a = 0, b = 0", failed.Messages[0]);
         Assert.Contains("threw System.DivideByZeroException", failed.Messages[0]);
         Assert.Contains(typeof(DivideByZeroException).FullName, failed.ExceptionTypes);
+    }
+
+    [Theory]
+    [InlineData(nameof(Samples.Divides))]
+    [InlineData(nameof(Samples.Divides_after_awaiting))]
+    [InlineData(nameof(Samples.Async_bodies_fail_after_awaiting))]
+    public async Task PropertyTestCase_WithThrowingBody_ShouldShowTheUserMethodAndHidePropertyMethodFrames(string method)
+    {
+        // Act
+        var messages = await TestHost.Run(typeof(Samples), method, new PropertyAttribute { Seed = 3 });
+
+        // Assert
+        var failed = Assert.Single(messages.OfType<ITestFailed>());
+        var trace = string.Join(Environment.NewLine, failed.StackTraces);
+        Assert.Contains($"{nameof(Samples)}.{method}(", trace);
+        Assert.DoesNotContain(typeof(PropertyMethod).FullName!, trace);
     }
 
     [Fact]

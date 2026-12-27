@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Runtime.ExceptionServices;
 
 namespace QuickCheck.Xunit;
 
@@ -69,7 +68,11 @@ internal sealed class PropertyMethod
 
     private AsyncProperty<PropertyArguments> ToProperty(object? testClassInstance)
     {
-        var property = Property.ForAll(Arguments, arguments => InvokeAsync(testClassInstance, arguments.Values));
+        // A method declared as Task may hand back a Task<bool> whose result is not a verdict.
+        var returnType = _method.ReturnType;
+        var property = returnType == typeof(void) || returnType == typeof(Task) || returnType == typeof(ValueTask)
+            ? Property.ForAll(Arguments, Run)
+            : Property.ForAll(Arguments, Holds);
 
         foreach (var example in _examples)
         {
@@ -77,6 +80,24 @@ internal sealed class PropertyMethod
         }
 
         return property;
+
+        [StackTraceHidden]
+        Task Run(PropertyArguments arguments) => Invoke(testClassInstance, arguments) switch
+        {
+            null => Task.CompletedTask,
+            Task task => task,
+            ValueTask task => task.AsTask(),
+            _ => throw new UnreachableException()
+        };
+
+        [StackTraceHidden]
+        Task<bool> Holds(PropertyArguments arguments) => Invoke(testClassInstance, arguments) switch
+        {
+            bool holds => Task.FromResult(holds),
+            Task<bool> task => task,
+            ValueTask<bool> task => task.AsTask(),
+            _ => throw new UnreachableException()
+        };
     }
 
     private static Generator<PropertyArguments> ArgumentsGenerator(
@@ -218,62 +239,16 @@ internal sealed class PropertyMethod
 
     private static string Plural(int count) => count == 1 ? string.Empty : "s";
 
-    private async Task<bool> InvokeAsync(object? testClassInstance, object?[] arguments)
+    private object? Invoke(object? testClassInstance, PropertyArguments arguments)
     {
-        object? result;
+        var result = _method.Invoke(testClassInstance, BindingFlags.DoNotWrapExceptions, null, arguments.Values, null);
 
-        try
-        {
-            result = _method.Invoke(testClassInstance, arguments);
-        }
-        catch (TargetInvocationException exception) when (exception.InnerException is not null)
-        {
-            ExceptionDispatchInfo.Throw(exception.InnerException);
-            throw;
-        }
-
-        // Dispatch on the declared type rather than the value: Task<bool> derives from Task, so
-        // only the declaration says whether a bool the body hands back is meant as the verdict.
-        var returnType = _method.ReturnType;
-
-        if (returnType == typeof(void))
-        {
-            return true;
-        }
-
-        if (returnType == typeof(bool))
-        {
-            return (bool)result!;
-        }
-
-        if (result is null)
+        if (result is null && _method.ReturnType != typeof(void))
         {
             throw new InvalidOperationException(
-                $"the property returned a null {GeneratorResolver.TypeName(returnType)}, so its body was never awaited.");
+                $"the property returned a null {GeneratorResolver.TypeName(_method.ReturnType)}, so its body was never awaited.");
         }
 
-        if (returnType == typeof(Task<bool>))
-        {
-            return await ((Task<bool>)result).ConfigureAwait(false);
-        }
-
-        if (returnType == typeof(Task))
-        {
-            await ((Task)result).ConfigureAwait(false);
-            return true;
-        }
-
-        if (returnType == typeof(ValueTask<bool>))
-        {
-            return await ((ValueTask<bool>)result).ConfigureAwait(false);
-        }
-
-        if (returnType == typeof(ValueTask))
-        {
-            await ((ValueTask)result).ConfigureAwait(false);
-            return true;
-        }
-
-        throw new UnreachableException("Return type was validated at construction.");
+        return result;
     }
 }
