@@ -96,6 +96,19 @@ public sealed class GeneratorResolverTests
 
     public sealed class NullableItemTests : GenericTests<List<string?>>;
 
+    public static class Outer<T>
+    {
+        public sealed class Settings
+        {
+            public T? Value { get; set; }
+        }
+
+        public sealed class Pair<TOther>
+        {
+            public TOther? Value { get; set; }
+        }
+    }
+
     public sealed record Preset
     {
         [SetsRequiredMembers]
@@ -256,6 +269,8 @@ public sealed class GeneratorResolverTests
             _ = (plain, nullable, closed);
         public void Required_struct_keyed(StructKeyed<int, string> keyed) => _ = keyed;
         public void Input_contracts(Asymmetric<string?> value) => _ = value;
+        public void Unset_in_generic(Outer<int>.Settings settings) => _ = settings;
+        public void Unset_generic_in_generic(Outer<int>.Pair<string> pair) => _ = pair;
         public void Required_guarded(Guarded guarded) => _ = guarded;
         public void Unset(Settings settings) => _ = settings;
         public void Unset_inherited(DerivedSettings settings) => _ = settings;
@@ -715,6 +730,20 @@ public sealed class GeneratorResolverTests
         // Assert
         Assert.Contains(expectedMessage, message);
         Assert.Contains("does not set Host, Port, Verbose. Mark the members to generate as required", message);
+    }
+
+    [Theory]
+    [InlineData(nameof(Samples.Unset_in_generic), "Outer<Int32>.Settings")]
+    [InlineData(nameof(Samples.Unset_generic_in_generic), "Outer<Int32>.Pair<String>")]
+    public void GeneratorResolver_WithATypeNestedInAGenericType_ShouldNameBothTypes(string method, string expectedName)
+    {
+        // Act
+        var message = Error(method).Message;
+
+        // Assert
+        Assert.Contains($"would generate no values for {expectedName}.", message);
+        Assert.Contains("does not set Value.", message);
+        Assert.Contains($"public static Generator<{expectedName}> member", message);
     }
 
     [Fact]

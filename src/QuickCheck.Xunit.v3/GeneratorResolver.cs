@@ -473,7 +473,14 @@ internal sealed class GeneratorResolver
             return type.Name;
         }
 
-        var name = type.Name[..type.Name.IndexOf('`')];
-        return $"{name}<{string.Join(", ", type.GetGenericArguments().Select(TypeName))}>";
+        // A nested type's generic arguments start with those of its outer type.
+        var arguments = type.GetGenericArguments();
+        var outerCount = type.DeclaringType?.GetGenericArguments().Length ?? 0;
+        var outer = outerCount > 0 ? TypeName(type.DeclaringType!.MakeGenericType(arguments[..outerCount])) + "." : "";
+        var own = arguments[outerCount..];
+
+        return own.Length == 0
+            ? outer + type.Name
+            : $"{outer}{type.Name[..type.Name.IndexOf('`')]}<{string.Join(", ", own.Select(TypeName))}>";
     }
 }
