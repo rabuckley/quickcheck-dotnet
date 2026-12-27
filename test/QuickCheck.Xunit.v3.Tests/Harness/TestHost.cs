@@ -4,10 +4,6 @@ using Xunit.v3;
 
 namespace QuickCheck.Xunit.Tests.Harness;
 
-/// <summary>
-/// Runs the adapter's discovery and execution in-process against sample
-/// methods, capturing the messages xUnit would receive.
-/// </summary>
 internal static class TestHost
 {
     public static IXunitTestMethod TestMethod(Type type, string methodName)
@@ -35,13 +31,18 @@ internal static class TestHost
         Type type, string methodName, PropertyAttribute? attribute = null, object?[]? constructorArguments = null)
     {
         var testCase = await Discover(type, methodName, attribute);
+        return await Run(testCase, constructorArguments);
+    }
+
+    public static async Task<IReadOnlyList<IMessageSinkMessage>> Run(
+        IXunitTestCase testCase, object?[]? constructorArguments = null)
+    {
         using var bus = new SpyMessageBus();
         using var cancellation = new CancellationTokenSource();
 
         await using var scheduler = ExecutionScheduler.CreateUnlimited();
         await using var fixtures = new FixtureMappingManager("Test host");
 
-        // The same dispatch XunitTestMethodRunnerBaseContext performs.
         if (testCase is ISelfExecutingXunitTestCase selfExecuting)
         {
             await selfExecuting.Run(

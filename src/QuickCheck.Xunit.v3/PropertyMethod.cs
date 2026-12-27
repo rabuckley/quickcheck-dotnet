@@ -15,6 +15,7 @@ internal sealed class PropertyMethod
     private PropertyMethod(
         MethodInfo method,
         Generator<PropertyArguments> arguments,
+        IEnumerable<string> derivationNotes,
         PropertyArguments[] examples,
         CheckOptions options)
     {
@@ -22,18 +23,24 @@ internal sealed class PropertyMethod
         _examples = examples;
         _options = options;
         Arguments = arguments;
+        DerivationNotes = derivationNotes;
     }
 
     public Generator<PropertyArguments> Arguments { get; }
 
+    public IEnumerable<string> DerivationNotes { get; }
+
     public static PropertyMethod Create(MethodInfo method, PropertyDefinition definition)
     {
+        ValidateMethod(method);
         var parameters = method.GetParameters();
         var names = Array.ConvertAll(parameters, static parameter => parameter.Name!);
+        var (generators, notes) = GeneratorResolver.ForParameters(parameters, definition.Generators, method.DeclaringType!);
 
         return new PropertyMethod(
             method,
-            ArgumentsGenerator(method, parameters, names, definition.Generators),
+            Generate.Sequence(generators).Select(values => new PropertyArguments(names, values)),
+            notes,
             ExplicitExamples(method, parameters, names),
             ResolvedOptions(definition));
     }
@@ -44,7 +51,6 @@ internal sealed class PropertyMethod
 
     private AsyncProperty<PropertyArguments> ToProperty(object? testClassInstance)
     {
-        // A method declared as Task may hand back a Task<bool> whose result is not a verdict.
         var returnType = _method.ReturnType;
         var property = returnType == typeof(void) || returnType == typeof(Task) || returnType == typeof(ValueTask)
             ? Property.ForAll(Arguments, Run)
@@ -86,11 +92,7 @@ internal sealed class PropertyMethod
         (formatters is null ? ReportFormatters.Empty : FormattersResolver.Resolve(formatters))
             .Add<PropertyArguments>(static (arguments, context) => arguments.Format(context.Format));
 
-    private static Generator<PropertyArguments> ArgumentsGenerator(
-        MethodInfo method,
-        ParameterInfo[] parameters,
-        string[] names,
-        Type? generators)
+    private static void ValidateMethod(MethodInfo method)
     {
         if (method.IsGenericMethodDefinition)
         {
@@ -113,24 +115,6 @@ internal sealed class PropertyMethod
                 $"the return type {GeneratorResolver.TypeName(method.ReturnType)} is not supported; "
                 + "return void, bool, Task, ValueTask, Task<bool>, or ValueTask<bool>.");
         }
-
-        var argumentGenerators = new Generator<object?>[parameters.Length];
-
-        for (var i = 0; i < parameters.Length; i++)
-        {
-            var parameter = parameters[i];
-
-            if (parameter.ParameterType.IsByRef)
-            {
-                throw new PropertyDefinitionException(
-                    $"parameter '{parameter.Name}' is passed by reference (ref, in, or out), which is not supported.");
-            }
-
-            argumentGenerators[i] = GeneratorResolver.ForParameter(parameter, generators, method.DeclaringType!);
-        }
-
-        return Generate.Sequence(argumentGenerators)
-            .Select(values => new PropertyArguments(names, values));
     }
 
     private static PropertyArguments[] ExplicitExamples(MethodInfo method, ParameterInfo[] parameters, string[] names)
@@ -167,13 +151,6 @@ internal sealed class PropertyMethod
         return examples;
     }
 
-    /// <summary>
-    /// The attribute value as the parameter's type. An attribute argument is
-    /// boxed as whatever the C# literal was, so <c>[Example(3)]</c> arrives as
-    /// an <see cref="int"/> even for a <see cref="byte"/> parameter, which is
-    /// why this converts rather than only widening. Conversion still rejects
-    /// what the narrower type cannot hold.
-    /// </summary>
     private static object? Coerce(object? value, ParameterInfo parameter)
     {
         var type = parameter.ParameterType;

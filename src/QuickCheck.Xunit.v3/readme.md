@@ -44,7 +44,7 @@ You can also use `Property.ForAll` inside an ordinary `[Fact]` test.
 
 ### Explicit examples
 
-`[Example]` pins one argument list the property is always checked on, whatever the generators produce. Add as many as you like; they are checked before anything is generated and the first to fail ends the test.
+Use `[Example]` to keep testing a specific input even if the generator changes. Add one attribute per argument list.
 
 ```csharp
 [Property]
@@ -52,24 +52,31 @@ You can also use `Property.ForAll` inside an ordinary `[Fact]` test.
 public void Division_is_total(int a, int b) => _ = a / b;
 ```
 
-This is how you keep a found bug checked. A `Replay` token names an example by its position in a random stream, so it points at a different input as soon as a generator changes shape, where a pinned argument list does not. The two are mutually exclusive: `Replay` checks only the example its token names, so it would leave the pins unchecked. `[Property(Replay = …)]` on a method that also has `[Example]` is reported as a discovery error, on the test's own node; the same combination through the core's `CheckOptions.Replay` throws `ArgumentException`.
+QuickCheck runs explicit examples before generating values. It sorts them by their default report text, regardless of attribute order or custom formatters. The first failure ends the test without shrinking.
 
-A pinned example is checked on top of `RunCount` rather than out of it, contributes nothing to the `Classify` statistics, and is skipped (and reported as skipped in the test output) when the body calls `Property.Assume`. One that fails is reported as written, unshrunk, since there are no generator choices behind a literal to reduce. Reflection does not order attributes, so pins are checked in a canonical order derived from their values rather than the order they are written, and a method whose pins fail reports the same one on every machine and runtime.
+Explicit examples don't count towards `RunCount` or `Classify` statistics. If `Property.Assume` discards one, the test output reports it as skipped.
 
-Each value must be assignable to its parameter, or convertible to it by `Convert.ChangeType`: `[Example(3)]` works on a `byte` parameter and `[Example(300)]` is rejected at discovery, and an enum parameter takes its underlying integral value. Attribute arguments have to be compile-time constants, so a `decimal`, `DateTime` or `Guid` parameter cannot be pinned this way; use `Property.ForAll(…).Example(…)` in a `[Fact]` for those.
+A replay token identifies a position in a seeded sequence, so a change to the generator can change the input. Replay runs only that example. Combining `[Property(Replay = …)]` with `[Example]` causes a discovery error on that test. In the core library, `Check` throws `ArgumentException` for the same combination.
+
+Each argument must match its parameter type or convert to it via `Convert.ChangeType`. For a `byte` parameter, `[Example(3)]` works but `[Example(300)]` fails discovery. You can supply an enum's underlying integer. For values you can't write as attribute arguments, such as a `decimal`, `DateTime` or `Guid`, use `Property.ForAll(…).Example(…)` inside a `[Fact]`.
 
 ## Where generators come from
 
-A parameter's generator is found, in order, from:
+QuickCheck resolves each parameter's generator in this order.
 
-1. `[Generator(nameof(Member))]` on the parameter: a static `Generator<T>` property, field, or parameterless method on the test class (or on the attribute's `Generators` type, or on an explicit `[Generator(typeof(Source), "Member")]`). It applies to a record's positional parameters too, so a nested member can name its own generator.
-2. A **public** static `Generator<T>` member of the attribute's `Generators` type, matched by type. This also applies to nested members of records.
-3. The type's `IArbitrary<T>` implementation.
-4. Built-ins: integers, `double`, `float`, `Half`, `NFloat`, `decimal`, `bool`, `char`, `System.Text.Rune`, `string`, enums, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`, `Guid`, `Nullable<T>`, arrays, `List<T>`, `HashSet<T>` and `Dictionary<TKey, TValue>` with their interfaces, tuples, and any type with a single public constructor (records included), derived recursively. `required` members the constructor doesn't set are generated too. Nullable annotations add `null` examples, though never as a dictionary key.
+1. `[Generator(nameof(Member))]` on the parameter names a static `Generator<T>` property, field or parameterless method on the test class or the `Generators` type. The member may be private. Use `[Generator(typeof(Source), "Member")]` to search only `Source`. You can also annotate constructor parameters, including positional record parameters.
+2. A public static `Generator<T>` member on the `Generators` type supplies values by type, including for nested members.
+3. If the type implements `IArbitrary<T>`, QuickCheck uses its `Arbitrary` generator.
+4. QuickCheck has built-in generators for integers, `double`, `float`, `Half`, `NFloat`, `decimal`, `bool`, `char`, `System.Text.Rune`, `string`, enums, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`, `Guid`, `Nullable<T>`, one-dimensional arrays, `List<T>`, `HashSet<T>` and `Dictionary<TKey, TValue>` and their collection interfaces. Nullable annotations allow `null` except as a dictionary key.
+5. For tuples and user types with one public constructor, including records, QuickCheck generates each constructor argument recursively. It also assigns `required` members unless the constructor has `[SetsRequiredMembers]`.
 
-A type is a discovery error when its constructor has no parameters and it has no `required` members, but it does have public settable properties or fields. QuickCheck would generate nothing for it, so every example would be the same default object. Mark the members to generate as `required`, accept them in the constructor, or supply a generator. If you want a default object, name a generator such as `Generate.Fresh(() => new Settings())` with `[Generator]`. When QuickCheck generates some of a type's values, the other settable members keep the values the constructor gives them.
+Discovery fails if a type has public writable instance fields or properties but QuickCheck would generate neither constructor arguments nor `required` members. Indexers don't count. Add constructor parameters, use `required` without `[SetsRequiredMembers]`, or supply a generator. To keep the defaults, use `[Generator]` with a member that returns `Generate.Fresh(() => new Settings())`.
 
-A `System.Text.Rune` parameter draws a Unicode scalar from `Generate.Rune()`. A `string` parameter still draws arbitrary UTF-16 code units from `Generate.String()`. For well-formed strings, use `[Generator(nameof(Text))]` on the parameter with `private static Generator<string> Text => Generate.UnicodeString();` on the test class.
+For derived generators, QuickCheck lists public writable members it leaves unchanged. The note appears once per type in the test output before the examples run, even for passing tests. For example, `QuickCheck leaves Basket.Discount as constructed.` means QuickCheck keeps the discount's initial value. The constructor can still compute it from generated arguments.
+
+QuickCheck skips indexers, `required` members and names that match constructor parameters, ignoring case. It doesn't inspect assignments.
+
+`Generate.Rune()` supplies Unicode scalars for `System.Text.Rune` parameters. `Generate.String()` supplies arbitrary UTF-16 code units for strings. For well-formed strings, use `[Generator(nameof(Text))]` on the parameter with `private static Generator<string> Text => Generate.UnicodeString();` on the test class.
 
 On .NET 11, `[Property]` also resolves `BFloat16`, `Decimal32`, `Decimal64` and `Decimal128` from `System.Numerics`. Each IEEE 754 parameter draws from the full range, so it gets `NaN`, both infinities and `-0.0` as well as finite values. For finite values only, or any narrower range, name a generator built from `Generate.FloatingPoint(min, max)` with `[Generator]`.
 
@@ -82,7 +89,6 @@ public sealed class AccountTests
     public void Deposits_commute([Generator(nameof(Small))] int a, [Generator(nameof(Small))] int b) =>
         Assert.Equal(Deposit(Deposit(Empty, a), b), Deposit(Deposit(Empty, b), a));
 
-    // Every int in this method, including the one inside Transfer, draws from Generators.Small.
     [Property(Generators = typeof(Generators))]
     public void Transfers_preserve_total(Transfer transfer) =>
         Assert.Equal(Total(Apply(transfer)), Total(Empty));
@@ -114,8 +120,6 @@ public sealed class AccountTests
 
 ## Reports
 
-A failure reads:
-
 ```
 Falsified after 12 tests and 34 shrinks (seed 3468194371).
   Minimal counterexample: s = "\u0000"
@@ -123,7 +127,9 @@ Falsified after 12 tests and 34 shrinks (seed 3468194371).
   Replay with: [Property(Replay = "3468194371:11")]
 ```
 
-To choose how a type prints there, name a type with one public static `ReportFormatters` property, field or parameterless method. The same set works as `ReportOptions.Formatters` in the core library:
+By default, plain classes and structs without a custom `ToString` print like records, for example `basket = Basket { Count = 0, Discount = 5 }`. The report reads public instance fields and calls public getters, skipping indexers.
+
+Set `Formatters` to a type with one public static `ReportFormatters` property, field or parameterless method. The core library accepts the same set in `ReportOptions.Formatters`.
 
 ```csharp
 public static class TestFormatters

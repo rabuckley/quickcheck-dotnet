@@ -8,38 +8,38 @@ using System.Text;
 namespace QuickCheck;
 
 /// <summary>
-/// Renders example values for failure reports: quotes strings and chars, expands tuples,
-/// collections and records, and prints <see langword="null"/> explicitly, because the default
-/// <c>ToString</c> of such a value is either uninformative or does not format what it contains.
+/// Formats values for failure reports. The default format quotes strings and characters,
+/// prints <see langword="null"/> as <c>null</c> and expands tuples and collections.
+/// For plain objects and records without a custom <c>ToString</c>, the formatter reads
+/// public instance fields and calls public getters, skipping indexers.
 /// </summary>
 /// <remarks>
-/// Exceptions caught while formatting a value produce <c>&lt;Name threw ExceptionType: message&gt;</c>
-/// in its place. A record member whose getter throws prints <c>&lt;threw ExceptionType: message&gt;</c>
-/// in that member's slot. During expansion, a reference type encountered again within its own
-/// expansion prints <c>&lt;cycle&gt;</c>, and nesting past <see cref="MaxDepth"/> prints <c>…</c>.
+/// If a getter throws, only that property prints as <c>&lt;threw ExceptionType: message&gt;</c>.
+/// Other formatting errors replace the value with <c>&lt;Name threw ExceptionType: message&gt;</c>.
+/// References to an ancestor print as <c>&lt;cycle&gt;</c>, and nesting beyond
+/// <see cref="MaxDepth"/> prints as <c>…</c>.
 /// </remarks>
 public static class ValueFormatter
 {
     /// <summary>
-    /// The number of levels of nested values, such as tuples, collections and records, that print
-    /// before the rest prints as <c>…</c>.
+    /// The report expands this many levels of nested values before printing <c>…</c>.
     /// </summary>
     public const int MaxDepth = 64;
 
     /// <summary>
-    /// Renders <paramref name="value"/> as it appears in failure reports.
+    /// Formats <paramref name="value"/> with <see cref="ReportOptions.Default"/>.
     /// </summary>
     /// <remarks>
-    /// The output is for people reading a report, not for parsing. Its exact text may change
-    /// between versions. Formatting runs with <see cref="CultureInfo.InvariantCulture"/> as the
-    /// current culture. Record and <see cref="Memory{T}"/> expansion rely on reflection, so under
-    /// trimming they can omit members or fall back to the value's own <c>ToString</c>.
+    /// Avoid parsing the output, which can change between versions. Formatting temporarily sets
+    /// the current culture to <see cref="CultureInfo.InvariantCulture"/>. Trimming can hide
+    /// members from reflection. The report may then omit them or use <c>ToString</c>,
+    /// including for <see cref="Memory{T}"/>.
     /// </remarks>
     public static string Format(object? value) => Format(value, ReportOptions.Default);
 
     /// <summary>
-    /// Renders <paramref name="value"/> as it appears in the report of a check whose
-    /// <see cref="CheckOptions.Report"/> is <paramref name="options"/>.
+    /// Previews how a report would print <paramref name="value"/> with the given
+    /// <see cref="CheckOptions.Report"/> settings.
     /// </summary>
     /// <inheritdoc cref="Format(object?)" path="/remarks"/>
     public static string Format(object? value, ReportOptions options)
@@ -122,9 +122,6 @@ public static class ValueFormatter
                     _builder.Append(flag ? "true" : "false");
                     break;
 
-                // The default formats drop the fraction (DateTime) or everything past the minute (TimeOnly),
-                // which would print a value one tick after midnight as midnight. The F specifiers omit a
-                // zero fraction, so round values stay short.
                 case DateTime dateTime:
                     _builder.Append(dateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK", CultureInfo.InvariantCulture));
                     break;
@@ -165,8 +162,8 @@ public static class ValueFormatter
                     AppendExpanded(value, _ => AppendPair(pair));
                     break;
 
-                case not null when HasSynthesizedToString(value.GetType()):
-                    AppendExpanded(value, AppendRecord);
+                case not null when ShouldPrintMembers(value.GetType()):
+                    AppendExpanded(value, AppendMembers);
                     break;
 
                 default:
@@ -230,10 +227,7 @@ public static class ValueFormatter
             return text;
         }
 
-        /// <summary>
-        /// Undoes the depth and ancestor entry that <paramref name="value"/> already has, because
-        /// printing the same object again would otherwise give <c>&lt;cycle&gt;</c>.
-        /// </summary>
+        // FormatDefault prints the replacement at the same depth as the original.
         private void AppendInPlaceOf(object value, object? replacement, ReportFormatters formatters)
         {
             var wasAncestor = ReferenceEquals(value, replacement) && _ancestors.Remove(value);
@@ -297,17 +291,12 @@ public static class ValueFormatter
             Append(pair.Value);
         }
 
-        /// <summary>
-        /// Mirrors the record's own <c>Name { Member = value, … }</c> layout, base members first, but
-        /// formats each member as the report would. A member whose getter throws prints the
-        /// placeholder in its slot so the record's other members still reach the report.
-        /// </summary>
-        private void AppendRecord(object record)
+        private void AppendMembers(object instance)
         {
-            _builder.Append(record.GetType().Name).Append(" {");
+            _builder.Append(instance.GetType().Name).Append(" {");
             var index = 0;
 
-            foreach (var (name, read) in PrintedMembers(record))
+            foreach (var (name, read) in PrintedMembers(instance))
             {
                 _builder.Append(index++ == 0 ? " " : ", ").Append(name).Append(" = ");
 
@@ -384,10 +373,6 @@ public static class ValueFormatter
             _builder.Append(quote);
         }
 
-        /// <summary>
-        /// Prints <c>&lt;subject threw Type: message&gt;</c>, unwrapping the reflection wrapper a
-        /// throwing getter arrives in so the report names the exception the value's own code threw.
-        /// </summary>
         private void AppendThrew(string? subject, Exception exception)
         {
             var cause = exception is TargetInvocationException { InnerException: { } inner } ? inner : exception;
@@ -415,12 +400,6 @@ public static class ValueFormatter
         }
     }
 
-    /// <summary>
-    /// Reads <c>Count</c> only from arrays and standard collections, because any other <c>Count</c>
-    /// may do the work that the item limit avoids. For example,
-    /// <see cref="System.Text.RegularExpressions.MatchCollection"/> finds every match, and
-    /// <see cref="System.Collections.ObjectModel.ReadOnlyCollection{T}"/> asks the list it wraps.
-    /// </summary>
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2075:MembersOnUnannotatedType",
@@ -448,7 +427,6 @@ public static class ValueFormatter
             return collection.Count;
         }
 
-        // HashSet<T>, among others, implements only the generic interfaces.
         foreach (var type in itemsType.GetInterfaces())
         {
             if (type.IsGenericType
@@ -462,11 +440,6 @@ public static class ValueFormatter
         return null;
     }
 
-    /// <summary>
-    /// The contents of a <see cref="Memory{T}"/> or <see cref="ReadOnlyMemory{T}"/>, which reach
-    /// their elements only through their own generic API, or <see langword="null"/> for anything
-    /// else.
-    /// </summary>
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2075:MembersOnUnannotatedType",
@@ -491,11 +464,6 @@ public static class ValueFormatter
         return (Array?)type.GetMethod(nameof(Memory<byte>.ToArray), Type.EmptyTypes)?.Invoke(value, null);
     }
 
-    /// <summary>
-    /// The key and value of a <see cref="KeyValuePair{TKey,TValue}"/> of any type arguments, which
-    /// no pattern on <see cref="object"/> can match, or <see langword="null"/> for anything else.
-    /// This is what makes a dictionary print as <c>["a": 1, "b": 2]</c>.
-    /// </summary>
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2075:MembersOnUnannotatedType",
@@ -521,43 +489,35 @@ public static class ValueFormatter
         return (key.GetValue(value), pairValue.GetValue(value));
     }
 
-    /// <summary>
-    /// Whether <paramref name="type"/> is a record, class or struct, whose <c>ToString</c> the
-    /// compiler generated; a hand-written override is honoured instead, because a type that has
-    /// defined how it prints means it.
-    /// </summary>
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2070:UnrecognizedReflectionPattern",
         Justification = "A ToString override is not trimmed while its type is reachable, and a "
-            + "missing member only disables record expansion.")]
-    private static bool HasSynthesizedToString(Type type)
+            + "missing member only disables member expansion.")]
+    private static bool ShouldPrintMembers(Type type)
     {
         var toString = type.GetMethod(nameof(ToString), BindingFlags.Public | BindingFlags.Instance, Type.EmptyTypes);
-        return toString?.DeclaringType == type
-            && toString.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false);
+        return toString?.DeclaringType == typeof(object)
+            || toString?.DeclaringType == typeof(ValueType)
+            || (toString?.DeclaringType == type && toString.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false));
     }
 
-    /// <summary>
-    /// The members a synthesized <c>ToString</c> prints: every public instance property and
-    /// field, base members before derived ones.
-    /// </summary>
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2075:MembersOnUnannotatedType",
         Justification = "Best-effort report formatting: a member removed by trimming is merely "
             + "omitted from the report.")]
-    private static IEnumerable<(string Name, Func<object?> Read)> PrintedMembers(object record)
+    private static IEnumerable<(string Name, Func<object?> Read)> PrintedMembers(object instance)
     {
         const BindingFlags PublicInstance = BindingFlags.Public | BindingFlags.Instance;
-        var type = record.GetType();
+        var type = instance.GetType();
 
         var properties = type.GetProperties(PublicInstance)
-            .Where(static property => property.CanRead && property.GetIndexParameters().Length == 0)
-            .Select(property => (Depth: InheritanceDepth(property.DeclaringType), property.Name, Read: new Func<object?>(() => property.GetValue(record))));
+            .Where(static property => property.GetMethod is { IsPublic: true } && property.GetIndexParameters().Length == 0)
+            .Select(property => (Depth: InheritanceDepth(property.DeclaringType), property.Name, Read: new Func<object?>(() => property.GetValue(instance))));
 
         var fields = type.GetFields(PublicInstance)
-            .Select(field => (Depth: InheritanceDepth(field.DeclaringType), field.Name, Read: new Func<object?>(() => field.GetValue(record))));
+            .Select(field => (Depth: InheritanceDepth(field.DeclaringType), field.Name, Read: new Func<object?>(() => field.GetValue(instance))));
 
         return properties.Concat(fields)
             .OrderBy(static member => member.Depth)

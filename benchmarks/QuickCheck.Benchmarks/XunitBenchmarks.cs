@@ -8,8 +8,8 @@ namespace QuickCheck.Benchmarks;
 public class XunitBenchmarks
 {
     private const int Count = 128;
-    private static readonly ParameterInfo Parameter =
-        typeof(Example).GetMethod(nameof(Example.HasLines))!.GetParameters()[0];
+    private static readonly ParameterInfo[] Parameters =
+        typeof(Example).GetMethod(nameof(Example.HasLines))!.GetParameters();
 
     private Generator<object?> _orders = null!;
 
@@ -26,7 +26,7 @@ public class XunitBenchmarks
 
     [Benchmark]
     public Generator<object?> DeriveGenerator() =>
-        GeneratorResolver.ForParameter(Parameter, generators: null, typeof(Example));
+        GeneratorResolver.ForParameters(Parameters, registry: null, typeof(Example)).Generators[0];
 
     [Benchmark(OperationsPerInvoke = Count)]
     public IReadOnlyList<object?> GenerateOrders() => _orders.Sample(Count, seed: 42);
