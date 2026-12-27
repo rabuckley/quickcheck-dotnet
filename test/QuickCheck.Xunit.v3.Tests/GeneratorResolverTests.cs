@@ -34,6 +34,15 @@ public sealed class GeneratorResolverTests
         public Chain Next { get; } = next;
     }
 
+    public abstract class GenericTests<T>
+    {
+        public void Inherited(T value, T? maybe) => _ = (value, maybe);
+    }
+
+    public sealed class ListTests : GenericTests<List<string>>;
+
+    public sealed class NullableItemTests : GenericTests<List<string?>>;
+
     public abstract class Shape;
 
     public sealed class TwoConstructors
@@ -440,6 +449,26 @@ public sealed class GeneratorResolverTests
         Assert.Contains(cycles, static cycle => Depth(cycle) > 1);
 
         static int Depth(Cycle cycle) => 1 + (cycle.Edges.Count == 0 ? 0 : cycle.Edges.Keys.Max(Depth));
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithAMethodInheritedFromAGenericTestClass_ShouldFollowTheBaseTypesAnnotations()
+    {
+        // Act
+        var plain = InheritedArguments(typeof(ListTests)).Sample(count: 200, seed: 27);
+        var nullable = InheritedArguments(typeof(NullableItemTests)).Sample(count: 200, seed: 27);
+
+        // Assert
+        Assert.All(plain, static a => Assert.NotNull(a.Values[0]));
+        Assert.Contains(plain, static a => a.Values[1] is null);
+        Assert.All(
+            plain.SelectMany(static a => a.Values).OfType<List<string>>().SelectMany(static list => list),
+            static item => Assert.NotNull(item));
+        Assert.Contains(nullable, static a => ((List<string?>)a.Values[0]!).Contains(null));
+
+        static Generator<PropertyArguments> InheritedArguments(Type testClass) =>
+            PropertyMethod.Create(
+                testClass.GetMethod(nameof(ListTests.Inherited))!, new PropertyDefinition(CheckOptions.Default, null)).Arguments;
     }
 
     [Fact]

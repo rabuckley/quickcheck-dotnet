@@ -32,7 +32,6 @@ internal sealed class GeneratorResolver
 
     private readonly Type? _registry;
     private readonly Type _testClass;
-    private readonly NullabilityInfoContext _nullability = new();
     private readonly List<Type> _ancestors = [];
 
     private GeneratorResolver(Type? registry, Type testClass)
@@ -69,7 +68,7 @@ internal sealed class GeneratorResolver
     private object ForParameterCore(ParameterInfo parameter, ParameterNullability? declaringType = null) =>
         parameter.GetCustomAttribute<GeneratorAttribute>() is { } named
             ? Named(named, parameter.ParameterType)
-            : ResolveTyped(parameter.ParameterType, ParameterNullability.Create(_nullability, parameter, declaringType));
+            : ResolveTyped(parameter.ParameterType, ParameterNullability.Create(parameter, declaringType));
 
     private object Named(GeneratorAttribute attribute, Type type)
     {
