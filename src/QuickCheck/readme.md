@@ -418,7 +418,7 @@ A generator is held to the same rule: it must return a value or discard the exam
 
 ### Explicit examples
 
-`Example(value)` pins a value the property is always checked on, whatever the generators produce. Pinned values are checked first, in the order you add them, and the first one to fail ends the check.
+Use `Example(value)` to keep testing a specific input after a generator changes. A replay token identifies a position in a seeded sequence, so changing a generator can change which input the token selects. For multiple generators, pass a tuple.
 
 ```csharp
 Property
@@ -427,25 +427,29 @@ Property
     .Assert();
 ```
 
-This is how you keep a found bug checked. A replay token names an example by its position in a seeded stream, so it points at a different input as soon as a generator changes shape: add an edge value, widen a range, or reorder two draws, and the test keeps passing without ever checking the bug it was written for. A pinned value keeps testing the input the failure was found on. A property over several generators is a property over a tuple, so pin a tuple.
+QuickCheck runs explicit examples in the order you add them, before generating any values. The first failure ends the check.
 
-A report formats its counterexample for reading, not for pasting. Integers, `bool`, `char`, strings, tuples and collections print as C# you can copy into `Example` as it stands. A record, `DateTime` or `decimal` does not, and neither do the floating-point edges: `NaN` and the infinities print as `NaN`, `Infinity` and `-Infinity`, and `-0.0` prints as `-0`, which reads back as positive zero. Write the literal yourself for those.
+- Explicit examples don't count towards `RunCount` or `Classify` statistics. They can fall outside the generator's range.
+- If `Property.Assume` discards an explicit example, the report counts it as skipped.
+- Use `result.IsFalsified && result.Minimal.IsExplicit` to detect a failing explicit example. QuickCheck reports the input as the test left it, without shrinking. `result.TestsRun` is 0 and `result.Replay` is null.
 
-Exceptions caught while formatting a counterexample print as `<Name threw ExceptionType: message>` in the value's slot. A record member whose getter throws prints `<threw ExceptionType: message>` in that member's slot. During expansion, a reference type encountered again within its own expansion prints `<cycle>`, and nesting deeper than `ValueFormatter.MaxDepth` levels prints `…`. A collection longer than `ReportOptions.MaxItems` ends in `… 50 more` if it is an array or a standard collection such as `List<T>`. Other sequences end in `…` alone, because counting them could be slow or never finish.
+Replay runs only the example its token identifies. If you combine `CheckOptions.Replay` with explicit examples, `Check` throws `ArgumentException`.
 
-An explicit example:
+### Reading counterexamples
 
-- is checked on top of `RunCount` rather than out of it, so pinning one never shortens the generated run;
-- is reported as given if it fails, unshrunk (there are no choices behind a literal for the shrinker to reduce) and with no replay token, so `result.Replay` is null and `result.TestsRun` is 0; `result.IsFalsified && result.Minimal.IsExplicit` is how you tell that failure from a generated one;
-- contributes nothing to the `Classify` statistics;
-- is skipped, and reported as skipped, when `Property.Assume` discards it;
-- is never checked against the generator, so it may be a value the generator's range excludes.
+You can often copy integers, `bool`, `char`, strings, tuples and collections into `Example`. Write C# expressions for object instances, `DateTime`, `decimal`, `NaN`, `Infinity` and `-Infinity`. Use `-0.0` for negative zero because C# reads the report's `-0` as positive zero.
 
-`CheckOptions.Replay` and pinned values are mutually exclusive: a replay checks only the example its token names, so `Check` throws `ArgumentException` rather than leave the pins unchecked.
+For plain classes and structs, including records, the report uses your `ToString` override if you supply one. Otherwise it reads public instance fields and calls public getters, skipping indexers. For example, a basket might print as `Basket { Count = 0, Discount = 5 }`.
+
+If a getter throws, the report shows `<threw ExceptionType: message>` for that property and continues with the others. Other formatting errors replace the value with `<Name threw ExceptionType: message>`.
+
+If an object refers back to itself, directly or indirectly, the reference prints as `<cycle>`. Beyond `ValueFormatter.MaxDepth`, nested structures print as `…`.
+
+The report prints up to `ReportOptions.MaxItems` items per collection. For arrays and standard collections such as `List<T>`, it counts omitted items, for example `… 50 more`. Other sequences may never end, so the report marks omissions with `…` alone.
 
 ### Formatting your own types
 
-A type whose `ToString` rounds or summarises hides the exact value that failed. Give the report a formatter for it, which can print a literal you can paste into `Example`:
+If `ToString` rounds a value, use a formatter to print the exact input as a C# expression you can paste into `Example`.
 
 ```csharp
 var formatters = ReportFormatters.Empty
@@ -456,11 +460,9 @@ Property
     .Assert(new CheckOptions { Report = new ReportOptions { Formatters = formatters } });
 ```
 
-A formatter applies to derived types too, and wherever a matching value appears inside a tuple, collection, record or command sequence. It takes precedence over the built-in formats, and the last matching formatter added wins, even over one for a more derived type, so add a base type before the types derived from it. `null` always prints as `null`.
+A formatter overrides built-in formats and applies to derived types and nested values, including object members. The last matching formatter wins, so register base types first. Formatters run under the invariant culture. `null` always prints as `null`.
 
-Formatters run under the invariant culture, so numbers and dates print the same on every machine.
-
-A formatter can take a second argument, a `ReportFormatContext`. `Format` prints a part of the value as the report would, with every formatter. `FormatDefault` prints the value without this formatter, so you can add to the usual output, or pass a changed copy to sort, shorten or redact it:
+A formatter can take a `ReportFormatContext` as its second argument. `Format` considers all formatters for a nested value. `FormatDefault` considers only earlier formatters for the current value or a changed copy. Nested values still use the full set.
 
 ```csharp
 var formatters = ReportFormatters.Empty
@@ -513,7 +515,7 @@ Make sure to await the result.
 
 A property over one value says little about a system with state. Whether `Delete` is valid depends on the `Put`s before it, and what `Get` should return depends on both. Stateful testing makes the property range over a sequence of operations. You describe each operation as a command against a model, a simplification of the system that is enough to say which commands are valid and what the system should answer, and the property runs a generated sequence against the real system, comparing as it goes. The model is not a second implementation: a `Dictionary` is a fine model of a database.
 
-A command implements `ICommand<TModel, TSystem>` with three members. `Precondition(model)` says whether the command may follow that model state; the default is always. `Update(model)` returns the model state after the command, the same object when the model is mutable. `Run(model, system)` executes the command against the real system and asserts what it observes, given the model state before it. Records are the natural shape because a failure report prints them with their members:
+Implement `ICommand<TModel, TSystem>` for each operation. `Precondition(model)` returns whether the command can run in that state and defaults to `true`. `Run(model, system)` checks the real system against the model's state before the command. `Update(model)` returns the new state, which can be the same object for a mutable model.
 
 ```csharp
 using Command = QuickCheck.ICommand<Dictionary<int, int>, Store>;

@@ -7,13 +7,11 @@ namespace QuickCheck;
 /// <typeparam name="TSystem">The type of the system under test.</typeparam>
 /// <remarks>
 /// <para>
-/// Generation and each run use separate initial models. Commands must retain only values
-/// that remain equal across replays. For mutable models, retain keys or ids and look up objects
-/// in the model passed to <see cref="RunAsync"/>; do not retain generation-time model objects.
+/// Generation and each run start with separate models. Store only values that stay equal across replays.
+/// For mutable models, store keys or IDs and look up objects in the model passed to <see cref="RunAsync"/>.
 /// </para>
 /// <para>
-/// A record implementing this interface prints in a failure report with its members expanded, so
-/// commands are best declared as records.
+/// Reports can call public getters on commands. See <see cref="ValueFormatter"/> for the default format.
 /// </para>
 /// </remarks>
 public interface IAsyncCommand<TModel, TSystem> : IModelCommand<TModel>

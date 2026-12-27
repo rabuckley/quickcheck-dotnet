@@ -114,8 +114,6 @@ public sealed class AccountTests
 
 ## Reports
 
-A failure reads:
-
 ```
 Falsified after 12 tests and 34 shrinks (seed 3468194371).
   Minimal counterexample: s = "\u0000"
@@ -123,7 +121,9 @@ Falsified after 12 tests and 34 shrinks (seed 3468194371).
   Replay with: [Property(Replay = "3468194371:11")]
 ```
 
-To choose how a type prints there, name a type with one public static `ReportFormatters` property, field or parameterless method. The same set works as `ReportOptions.Formatters` in the core library:
+By default, plain classes and structs without a custom `ToString` print like records, for example `basket = Basket { Count = 0, Discount = 5 }`. The report reads public instance fields and calls public getters, skipping indexers.
+
+Set `Formatters` to a type with one public static `ReportFormatters` property, field or parameterless method. The core library accepts the same set in `ReportOptions.Formatters`.
 
 ```csharp
 public static class TestFormatters
