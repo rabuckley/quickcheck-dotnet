@@ -72,6 +72,11 @@ internal sealed class PropertyTestRunner : XunitTestRunnerBase<PropertyTestRunne
                     .ConfigureAwait(false);
                 var replayHint = result.Replay is { } replay ? $"[Property(Replay = \"{replay}\")]" : null;
 
+                if (replayHint is not null && ExplicitExamples.AreDefined(Method))
+                {
+                    replayHint += " (temporarily remove any [Example] and [MemberExample] attributes)";
+                }
+
                 if (result.Outcome is PropertyOutcome.Passed)
                 {
                     output?.WriteLine(result.ToString(replayHint));

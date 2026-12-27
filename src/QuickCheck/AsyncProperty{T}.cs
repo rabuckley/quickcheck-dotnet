@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using QuickCheck.Running;
 
 namespace QuickCheck;
@@ -17,15 +18,16 @@ namespace QuickCheck;
 public sealed class AsyncProperty<T>
 {
     private readonly PropertyRunner<T> _runner;
-    private readonly T[] _examples;
+    // Copying prior rows on each Example call makes loading a member source quadratic.
+    private readonly ImmutableList<T> _examples;
 
     internal AsyncProperty(Generator<T> generator, Func<T, ValueTask<bool>> body)
     {
         _runner = new PropertyRunner<T>(generator, body);
-        _examples = [];
+        _examples = ImmutableList<T>.Empty;
     }
 
-    private AsyncProperty(PropertyRunner<T> runner, T[] examples)
+    private AsyncProperty(PropertyRunner<T> runner, ImmutableList<T> examples)
     {
         _runner = runner;
         _examples = examples;
@@ -63,7 +65,7 @@ public sealed class AsyncProperty<T>
     /// <see cref="CheckAsync"/> throws rather than leave the pins unchecked.
     /// </para>
     /// </remarks>
-    public AsyncProperty<T> Example(T value) => new(_runner, [.. _examples, value]);
+    public AsyncProperty<T> Example(T value) => new(_runner, _examples.Add(value));
 
     /// <summary>
     /// Checks the property and throws if it does not pass.

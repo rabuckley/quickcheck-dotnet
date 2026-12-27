@@ -11,6 +11,7 @@ This package is the core library containing generators, properties, shrinking an
 - [Properties](#properties)
 - [Stateful testing](#stateful-testing)
 - [Reproducing failures](#reproducing-failures)
+  - [Remembering failures](#remembering-failures)
 - [Statistics](#statistics)
 - [How shrinking works](#how-shrinking-works)
 
@@ -479,8 +480,9 @@ Configure via `CheckOptions`. Only set what you need:
 | -------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `RunCount`           | 100       | Examples to try before passing; the fewest that must pass when `MinDuration` or `CoverageConfidence` is set.              |
 | `MinDuration`        | 0         | Keeps generating examples for at least this long; see [Running for a fixed time](#running-for-a-fixed-time).              |
-| `Seed`               | random    | Fixes the example sequence; the report prints the seed used.                                                              |
+| `Seed`               | random    | Fixes the sequence of fresh examples. The report prints the seed used.                                                     |
 | `Replay`             | none      | Runs only one specific example from an earlier report; see [Reproducing failures](#reproducing-failures).                 |
+| `FailureStore`       | none      | [Remembers failures](#remembering-failures) across checks and retries them before fresh generation.                       |
 | `MaxDiscardRatio`    | 10        | Discards allowed per passed example before the check is `Exhausted`, or sooner once that outcome is all but certain.      |
 | `MaxShrinkAttempts`  | 10,000    | Candidates the shrinker may try; 0 disables shrinking.                                                                    |
 | `MaxShrinkWork`      | 5,000,000 | Total choices shrinking may replay, which bounds the work one very large counterexample can cost.                         |
@@ -702,6 +704,27 @@ Property.ForAll(generator, body).Assert(new CheckOptions { Replay = Replay.Parse
 ```
 
 A token is only good for as long as every generator in the property draws the same choices in the same order, so it is a way to look at a failure now, not a way to keep checking it. To pin a failure for good, pin the failing input with [`Example`](#explicit-examples) instead.
+
+### Remembering failures
+
+To retry rare failures automatically, give the property a stable, case-sensitive ID unique within a local directory.
+
+```csharp
+var store = new FailureStore(".quickcheck", "Orders.Total/v1");
+Property.ForAll(generator, body).Assert(new CheckOptions { FailureStore = store });
+```
+
+QuickCheck runs pinned examples first, then saved failures in ordinal filename order, then the full run of fresh examples. `Seed` fixes the fresh sequence. Saved examples take no time out of `MinDuration` and do not affect `RunCount`, discards, coverage or statistics. `Replay` checks just its token and bypasses the store. Leaving `FailureStore` unset also avoids all store I/O.
+
+QuickCheck saves a new token only when the property fails on a fresh example or the generator throws during fresh generation. It saves the original token before shrinking. QuickCheck never saves pinned examples.
+
+When a saved example still fails, the report identifies it and shows its original seed and token. QuickCheck shrinks the failing value again using the current limits. If the generator throws, there is no value to shrink. A single pass or discard removes the token, even for an intermittent bug.
+
+Tokens run against the current generator. Changing the generator can make the same token produce a different value. Change the ID to start over, or pin the exact input with `Example` to keep checking it across generator changes.
+
+The directory resolves against the working directory when you construct the store. QuickCheck creates it on the first save. Each token is an empty file at `v1/<id hash>/<seed>-<run>.replay`, where the hash is the lowercase SHA-256 hex digest of the UTF-8 ID. Anyone with the generator and token can reproduce the input. Delete a file to forget one failure or the store's `v1` directory to forget them all.
+
+Concurrent writers create separate files and identical tokens share one file. A simultaneous removal and save of the same token can leave it absent. QuickCheck ignores malformed or unreadable entries and reports a failed save without changing the test outcome.
 
 ## Statistics
 

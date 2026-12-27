@@ -122,6 +122,31 @@ public sealed class MinDurationTests
     }
 
     [Fact]
+    public void Check_WithASavedFailure_ShouldStartTheClockAfterRetryingIt()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var options = TwentySeconds with { FailureStore = new FailureStore(directory.FullName, "slow") };
+            Check(static (_, _) => false, options);
+            var calls = 0;
+
+            var result = Check((_, clock) =>
+            {
+                clock.Advance(++calls == 1 ? 60 : 1);
+                return true;
+            }, options);
+
+            Assert.Equal(21, calls);
+            Assert.Equal(20, result.TestsRun);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void Check_WithMinDurationAndDiscards_ShouldScaleTheDiscardBudgetWithPasses()
     {
         // Arrange

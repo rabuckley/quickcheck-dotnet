@@ -36,13 +36,13 @@ public sealed class PropertyDiscoverer : IXunitTestCaseDiscoverer
             }
 
             definition = definition with { Generators = attribute.Generators, Formatters = attribute.Formatters };
-            definition = definition with { Options = attribute.ToCheckOptions() };
+            definition = definition with { Options = attribute.ToCheckOptions(testMethod) };
 
-            if (definition.Options.Replay is not null && testMethod.Method.IsDefined(typeof(ExampleAttribute), inherit: true))
+            if (definition.Options.Replay is not null && ExplicitExamples.AreDefined(testMethod.Method))
             {
                 throw new PropertyDefinitionException(
                     "Replay checks only the example its token "
-                    + "names, so the [Example] pins on this method would never be checked. Keep one or the other.");
+                    + "names, so the explicit examples on this method would never be checked. Keep one or the other.");
             }
 
             // This only validates. The runner calls Create again, because xUnit must be able to

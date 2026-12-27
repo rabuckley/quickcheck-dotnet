@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -41,7 +40,7 @@ internal sealed class PropertyMethod
             method,
             Generate.Sequence(generators).Select(values => new PropertyArguments(names, values)),
             notes,
-            ExplicitExamples(method, parameters, names),
+            ExplicitExamples.Read(method, parameters, names),
             ResolvedOptions(definition));
     }
 
@@ -116,78 +115,6 @@ internal sealed class PropertyMethod
                 + "return void, bool, Task, ValueTask, Task<bool>, or ValueTask<bool>.");
         }
     }
-
-    private static PropertyArguments[] ExplicitExamples(MethodInfo method, ParameterInfo[] parameters, string[] names)
-    {
-        var attributes = method.GetCustomAttributes<ExampleAttribute>().ToArray();
-        var examples = new PropertyArguments[attributes.Length];
-
-        for (var i = 0; i < attributes.Length; i++)
-        {
-            var values = attributes[i].Values;
-
-            if (values.Count != parameters.Length)
-            {
-                throw new PropertyDefinitionException(
-                    $"[Example] has {values.Count} value{Plural(values.Count)} but the method has "
-                    + $"{parameters.Length} parameter{Plural(parameters.Length)}.");
-            }
-
-            var arguments = new object?[parameters.Length];
-
-            for (var argument = 0; argument < parameters.Length; argument++)
-            {
-                arguments[argument] = Coerce(values[argument], parameters[argument]);
-            }
-
-            examples[i] = new PropertyArguments(names, arguments);
-        }
-
-        Array.Sort(
-            examples,
-            static (left, right) =>
-                StringComparer.Ordinal.Compare(left.ToString(), right.ToString()));
-
-        return examples;
-    }
-
-    private static object? Coerce(object? value, ParameterInfo parameter)
-    {
-        var type = parameter.ParameterType;
-        var target = Nullable.GetUnderlyingType(type) ?? type;
-
-        if (value is null)
-        {
-            return target != type || !type.IsValueType
-                ? null
-                : throw new PropertyDefinitionException(
-                    $"{Describe(parameter)}: cannot use null; {GeneratorResolver.TypeName(type)} cannot hold it.");
-        }
-
-        if (target.IsInstanceOfType(value))
-        {
-            return value;
-        }
-
-        try
-        {
-            return target.IsEnum
-                ? Enum.ToObject(
-                    target,
-                    Convert.ChangeType(value, target.GetEnumUnderlyingType(), CultureInfo.InvariantCulture))
-                : Convert.ChangeType(value, target, CultureInfo.InvariantCulture);
-        }
-        catch (Exception exception) when (exception is InvalidCastException or OverflowException or FormatException)
-        {
-            throw new PropertyDefinitionException(
-                $"{Describe(parameter)}: cannot use {ValueFormatter.Format(value)}. {exception.Message}");
-        }
-
-        static string Describe(ParameterInfo parameter) =>
-            $"[Example] parameter '{parameter.Name}' ({GeneratorResolver.TypeName(parameter.ParameterType)})";
-    }
-
-    private static string Plural(int count) => count == 1 ? string.Empty : "s";
 
     private object? Invoke(object? testClassInstance, PropertyArguments arguments)
     {

@@ -28,6 +28,8 @@ internal sealed class SerializedCheckOptions : IXunitSerializable
         info.AddValue("md", Options.MinDuration);
         info.AddValue("seed", Options.Seed);
         info.AddValue("replay", Options.Replay?.ToString());
+        info.AddValue("fsd", Options.FailureStore?.DirectoryPath);
+        info.AddValue("fsi", Options.FailureStore?.PropertyId);
         info.AddValue("mdr", Options.MaxDiscardRatio);
         info.AddValue("msa", Options.MaxShrinkAttempts);
         info.AddValue("msw", Options.MaxShrinkWork);
@@ -46,6 +48,9 @@ internal sealed class SerializedCheckOptions : IXunitSerializable
             MinDuration = info.GetValue<TimeSpan?>("md") ?? CheckOptions.Default.MinDuration,
             Seed = info.GetValue<ulong?>("seed"),
             Replay = info.GetValue<string>("replay") is { } replay ? Replay.Parse(replay) : null,
+            FailureStore = info.GetValue<string>("fsd") is { } directory && info.GetValue<string>("fsi") is { } id
+                ? new FailureStore(directory, id)
+                : null,
             MaxDiscardRatio = info.GetValue<int?>("mdr") ?? CheckOptions.Default.MaxDiscardRatio,
             MaxShrinkAttempts = info.GetValue<int?>("msa") ?? CheckOptions.Default.MaxShrinkAttempts,
             MaxShrinkWork = info.GetValue<int?>("msw") ?? CheckOptions.Default.MaxShrinkWork,

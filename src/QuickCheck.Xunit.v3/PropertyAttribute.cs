@@ -1,4 +1,6 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.Versioning;
 using Xunit;
 using Xunit.v3;
 
@@ -34,7 +36,7 @@ public class PropertyAttribute(
     : FactAttribute(sourceFilePath, sourceLineNumber)
 {
     /// <summary>
-    /// The number of examples to test; see <see cref="CheckOptions.RunCount"/>.
+    /// Sets <see cref="CheckOptions.RunCount"/> for fresh examples.
     /// Zero (the default) uses the library default.
     /// </summary>
     public int RunCount { get; set; }
@@ -48,9 +50,8 @@ public class PropertyAttribute(
     public int MinDuration { get; set; }
 
     /// <summary>
-    /// The seed for example generation; see <see cref="CheckOptions.Seed"/>.
-    /// When not set, a fresh seed is chosen for each run and reported in the
-    /// test output.
+    /// Sets <see cref="CheckOptions.Seed"/> for fresh examples. The default is a new
+    /// seed per run. The test output reports the seed used.
     /// </summary>
     public ulong Seed
     {
@@ -69,6 +70,13 @@ public class PropertyAttribute(
     /// <see cref="CheckOptions.Replay"/>. Checks only that example.
     /// </summary>
     public string? Replay { get; set; }
+
+    /// <summary>
+    /// Sets the directory for saved failures. Discovery resolves relative paths
+    /// against <see cref="AppContext.BaseDirectory"/>. The default, <see langword="null"/>,
+    /// disables <see cref="CheckOptions.FailureStore"/>.
+    /// </summary>
+    public string? FailureStoreDirectory { get; set; }
 
     /// <summary>
     /// The number of discards tolerated per passed example; see
@@ -126,7 +134,7 @@ public class PropertyAttribute(
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
     /// <exception cref="FormatException"><see cref="Replay"/> is not a valid token.</exception>
-    internal CheckOptions ToCheckOptions()
+    internal CheckOptions ToCheckOptions(IXunitTestMethod testMethod)
     {
         var options = CheckOptions.Default;
 
@@ -158,6 +166,17 @@ public class PropertyAttribute(
         if (Replay is not null)
         {
             options = options with { Replay = QuickCheck.Replay.Parse(Replay) };
+        }
+
+        if (FailureStoreDirectory is not null)
+        {
+            if (string.IsNullOrWhiteSpace(FailureStoreDirectory))
+            {
+                throw new PropertyDefinitionException($"{nameof(FailureStoreDirectory)} cannot be empty.");
+            }
+
+            var directory = Path.GetFullPath(FailureStoreDirectory, AppContext.BaseDirectory);
+            options = options with { FailureStore = new FailureStore(directory, PropertyId(testMethod)) };
         }
 
         if (MaxDiscardRatio < 0)
@@ -196,5 +215,20 @@ public class PropertyAttribute(
         }
 
         return options;
+    }
+
+    private static string PropertyId(IXunitTestMethod testMethod)
+    {
+        var testClass = testMethod.TestClass.Class;
+        var assembly = testClass.Assembly;
+        var framework = assembly.GetCustomAttribute<TargetFrameworkAttribute>()?.FrameworkName;
+        if (assembly.GetCustomAttribute<TargetPlatformAttribute>() is { } platform)
+        {
+            framework = $"{framework}:{platform.PlatformName}";
+        }
+
+        var method = testMethod.Method;
+        var types = method.GetParameters().Select(static parameter => parameter.ParameterType.ToString());
+        return $"{assembly.GetName().Name}:{framework}:{testClass}.{method.Name}({string.Join(",", types)})";
     }
 }
