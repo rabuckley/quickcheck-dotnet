@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -32,6 +33,137 @@ public sealed class GeneratorResolverTests
     public sealed class Chain(Chain next)
     {
         public Chain Next { get; } = next;
+    }
+
+    public record Named
+    {
+        public required string Name { get; init; }
+        public required int? Rank;
+    }
+
+    public sealed record Titled(int Number) : Named
+    {
+        public required string Title { get; init; }
+        public string? Untouched { get; init; }
+    }
+
+    public record Holder<T>
+    {
+        public required T Value { get; init; }
+        public required T? Maybe { get; init; }
+    }
+
+    public sealed record InheritedHolder<TOther, T> : Holder<T>
+    {
+        public required TOther Other { get; init; }
+    }
+
+    public record OptionalHolder<T>
+    {
+        public required T? Value { get; init; }
+    }
+
+    public sealed record OptionalListHolder<T> : OptionalHolder<List<T>>;
+
+    public record MiddleHolder<T> : Holder<List<T?>>;
+
+    public sealed record ClosedHolder : MiddleHolder<string>;
+
+    public sealed record StructKeyed<TKey, T>
+        where TKey : struct
+    {
+        public required KeyValuePair<TKey, T?> Entry { get; init; }
+    }
+
+    public sealed class Asymmetric<T>([DisallowNull] string? refused, [AllowNull] string accepted)
+    {
+        public string? Refused { get; } = refused;
+        public string? Accepted { get; } = accepted;
+        [DisallowNull] public required string? RefusedMember { get; set; }
+        [AllowNull] public required string AcceptedMember { get; set => field = value ?? "was null"; }
+        [DisallowNull] public required T? RefusedGeneric { get; set; }
+        [DisallowNull] public required string? RefusedField;
+        public required string? WriteOnly { set => HasWriteOnly = value is not null; }
+        public bool HasWriteOnly { get; private set; }
+    }
+
+    public abstract class GenericTests<T>
+    {
+        public void Inherited(T value, T? maybe) => _ = (value, maybe);
+    }
+
+    public sealed class ListTests : GenericTests<List<string>>;
+
+    public sealed class NullableItemTests : GenericTests<List<string?>>;
+
+    public static class Outer<T>
+    {
+        public sealed class Settings
+        {
+            public T? Value { get; set; }
+        }
+
+        public sealed class Pair<TOther>
+        {
+            public TOther? Value { get; set; }
+        }
+    }
+
+    public sealed record Preset
+    {
+        [SetsRequiredMembers]
+        public Preset(int size) => Name = $"preset {size}";
+
+        public required string Name { get; init; }
+    }
+
+    public sealed record Guarded
+    {
+        public required string Code
+        {
+            get;
+            init => field = value.Length < 0 ? value : throw new ArgumentException("The code is invalid.");
+        }
+    }
+
+    public class Settings
+    {
+        public string Host { get; set; } = "localhost";
+        public int Port { get; init; }
+        public bool Verbose;
+        public int Version { get; private set; }
+        public int this[int index] { get => index; set => _ = value; }
+    }
+
+    public sealed class DerivedSettings : Settings;
+
+    public sealed record Configured(string Name, Settings Settings);
+
+    public sealed record PresetWithoutParameters
+    {
+        [SetsRequiredMembers]
+        public PresetWithoutParameters() => Name = "preset";
+
+        public required string Name { get; init; }
+    }
+
+    public sealed record Empty;
+
+    public sealed class Counter
+    {
+        public readonly int Start = 1;
+        public int Count { get; private set; }
+        public int this[int index] { get => index; set => Count = value; }
+    }
+
+    public sealed record Annotated(int Id)
+    {
+        public string? Note { get; set; }
+    }
+
+    public static class SettingsRegistry
+    {
+        public static Generator<Settings> Default => Generate.Fresh(static () => new Settings());
     }
 
     public abstract class Shape;
@@ -129,6 +261,22 @@ public sealed class GeneratorResolverTests
             Dictionary<int?, string> nullableKeys) =>
             _ = (set, setInterface, readOnlySet, dictionary, nullableValues, nullableKeys);
         public void Nullable_keys(Dictionary<int?, string> keyed) => _ = keyed;
+        public void Required(Titled titled, Preset preset) => _ = (titled, preset);
+        public void Required_generic(Holder<string> plain, Holder<string?> nullable, InheritedHolder<string?, string> inherited) =>
+            _ = (plain, nullable, inherited);
+        public void Required_inherited(
+            OptionalListHolder<string> plain, OptionalListHolder<string?> nullable, ClosedHolder closed) =>
+            _ = (plain, nullable, closed);
+        public void Required_struct_keyed(StructKeyed<int, string> keyed) => _ = keyed;
+        public void Input_contracts(Asymmetric<string?> value) => _ = value;
+        public void Unset_in_generic(Outer<int>.Settings settings) => _ = settings;
+        public void Unset_generic_in_generic(Outer<int>.Pair<string> pair) => _ = pair;
+        public void Required_guarded(Guarded guarded) => _ = guarded;
+        public void Unset(Settings settings) => _ = settings;
+        public void Unset_inherited(DerivedSettings settings) => _ = settings;
+        public void Unset_nested(List<Configured> configured) => _ = configured;
+        public void Unset_preset(PresetWithoutParameters preset) => _ = preset;
+        public void Nothing_to_set(Empty empty, Counter counter, Annotated annotated) => _ = (empty, counter, annotated);
         public void Endless(Chain chain) => _ = chain;
         public void Abstract(Shape shape) => _ = shape;
         public void Ambiguous(TwoConstructors value) => _ = value;
@@ -440,6 +588,194 @@ public sealed class GeneratorResolverTests
         Assert.Contains(cycles, static cycle => Depth(cycle) > 1);
 
         static int Depth(Cycle cycle) => 1 + (cycle.Edges.Count == 0 ? 0 : cycle.Edges.Keys.Max(Depth));
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithRequiredMembers_ShouldGenerateThoseTheConstructorDoesNotSet()
+    {
+        // Arrange
+        var arguments = Arguments(nameof(Samples.Required));
+
+        // Act
+        var samples = arguments.Sample(count: 100, seed: 19);
+        var titled = samples.Select(static a => (Titled)a.Values[0]!).ToList();
+
+        // Assert
+        Assert.Contains(titled, static t => t.Name.Length > 0);
+        Assert.Contains(titled, static t => t.Title.Length > 0);
+        Assert.Contains(titled, static t => t.Rank is null);
+        Assert.Contains(titled, static t => t.Rank is not null);
+        Assert.All(titled, static t => Assert.Null(t.Untouched));
+        Assert.All(samples, static a => Assert.StartsWith("preset ", ((Preset)a.Values[1]!).Name));
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithRequiredMembersOfGenericTypes_ShouldFollowTheTypeArgumentsNullability()
+    {
+        // Arrange
+        var arguments = Arguments(nameof(Samples.Required_generic));
+
+        // Act
+        var samples = arguments.Sample(count: 200, seed: 20);
+        var plain = samples.Select(static a => (Holder<string>)a.Values[0]!).ToList();
+        var nullable = samples.Select(static a => (Holder<string?>)a.Values[1]!).ToList();
+        var inherited = samples.Select(static a => (InheritedHolder<string?, string>)a.Values[2]!).ToList();
+
+        // Assert
+        Assert.All(plain, static h => Assert.NotNull(h.Value));
+        Assert.Contains(plain, static h => h.Maybe is null);
+        Assert.Contains(nullable, static h => h.Value is null);
+        Assert.All(inherited, static h => Assert.NotNull(h.Value));
+        Assert.Contains(inherited, static h => h.Other is null);
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithRequiredMembersInheritedFromAConstructedBase_ShouldKeepEachAnnotationInPlace()
+    {
+        // Arrange
+        var arguments = Arguments(nameof(Samples.Required_inherited));
+
+        // Act
+        var samples = arguments.Sample(count: 200, seed: 24);
+        var plain = samples.Select(static a => ((OptionalListHolder<string>)a.Values[0]!).Value).ToList();
+        var nullable = samples.Select(static a => ((OptionalListHolder<string?>)a.Values[1]!).Value).ToList();
+        var closed = samples.Select(static a => (ClosedHolder)a.Values[2]!).ToList();
+
+        // Assert
+        Assert.Contains(plain, static list => list is null);
+        Assert.All(plain.OfType<List<string>>().SelectMany(static list => list), static item => Assert.NotNull(item));
+        Assert.Contains(nullable, static list => list is null);
+        Assert.Contains(nullable, static list => list?.Contains(null) == true);
+        Assert.All(closed, static h => Assert.NotNull(h.Value));
+        Assert.Contains(closed, static h => h.Value.Contains(null));
+        Assert.Contains(closed, static h => h.Maybe is null);
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithAStructConstrainedTypeParameter_ShouldReadTheAnnotationAfterIt()
+    {
+        // Arrange
+        var arguments = Arguments(nameof(Samples.Required_struct_keyed));
+
+        // Act
+        var samples = arguments.Sample(count: 100, seed: 25);
+
+        // Assert
+        Assert.Contains(samples, static a => ((StructKeyed<int, string>)a.Values[0]!).Entry.Value is null);
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithInputNullabilityAttributes_ShouldGenerateWhatTheMemberAccepts()
+    {
+        // Arrange
+        var arguments = Arguments(nameof(Samples.Input_contracts));
+
+        // Act
+        var samples = arguments.Sample(count: 200, seed: 26).Select(static a => (Asymmetric<string?>)a.Values[0]!).ToList();
+
+        // Assert
+        Assert.All(samples, static s => Assert.NotNull(s.Refused));
+        Assert.Contains(samples, static s => s.Accepted is null);
+        Assert.All(samples, static s => Assert.NotNull(s.RefusedMember));
+        Assert.Contains(samples, static s => s.AcceptedMember == "was null");
+        Assert.All(samples, static s => Assert.NotNull(s.RefusedGeneric));
+        Assert.All(samples, static s => Assert.NotNull(s.RefusedField));
+        Assert.Contains(samples, static s => !s.HasWriteOnly);
+        Assert.Contains(samples, static s => s.HasWriteOnly);
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithAMethodInheritedFromAGenericTestClass_ShouldFollowTheBaseTypesAnnotations()
+    {
+        // Act
+        var plain = InheritedArguments(typeof(ListTests)).Sample(count: 200, seed: 27);
+        var nullable = InheritedArguments(typeof(NullableItemTests)).Sample(count: 200, seed: 27);
+
+        // Assert
+        Assert.All(plain, static a => Assert.NotNull(a.Values[0]));
+        Assert.Contains(plain, static a => a.Values[1] is null);
+        Assert.All(
+            plain.SelectMany(static a => a.Values).OfType<List<string>>().SelectMany(static list => list),
+            static item => Assert.NotNull(item));
+        Assert.Contains(nullable, static a => ((List<string?>)a.Values[0]!).Contains(null));
+
+        static Generator<PropertyArguments> InheritedArguments(Type testClass) =>
+            PropertyMethod.Create(
+                testClass.GetMethod(nameof(ListTests.Inherited))!, new PropertyDefinition(CheckOptions.Default, null)).Arguments;
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithARequiredMemberThatRejectsItsValue_ShouldNameTheTypeAndValues()
+    {
+        // Arrange
+        var arguments = Arguments(nameof(Samples.Required_guarded));
+
+        // Act
+        var exception = Assert.Throws<PropertyDefinitionException>(() => arguments.Sample(count: 1, seed: 1));
+
+        // Assert
+        Assert.Contains("Guarded: its required members rejected the generated values (Code = ", exception.Message);
+        Assert.IsType<ArgumentException>(exception.InnerException);
+    }
+
+    [Theory]
+    [InlineData(nameof(Samples.Unset), "would generate no values for Settings.")]
+    [InlineData(nameof(Samples.Unset_inherited), "would generate no values for DerivedSettings.")]
+    [InlineData(nameof(Samples.Unset_nested), "in Configured, member 'Settings' (Settings): QuickCheck would generate no values for Settings.")]
+    public void GeneratorResolver_WithSettableMembersButNothingToGenerate_ShouldNameTheMembers(string method, string expectedMessage)
+    {
+        // Act
+        var message = Error(method).Message;
+
+        // Assert
+        Assert.Contains(expectedMessage, message);
+        Assert.Contains("does not set Host, Port, Verbose. Mark the members to generate as required", message);
+    }
+
+    [Theory]
+    [InlineData(nameof(Samples.Unset_in_generic), "Outer<Int32>.Settings")]
+    [InlineData(nameof(Samples.Unset_generic_in_generic), "Outer<Int32>.Pair<String>")]
+    public void GeneratorResolver_WithATypeNestedInAGenericType_ShouldNameBothTypes(string method, string expectedName)
+    {
+        // Act
+        var message = Error(method).Message;
+
+        // Assert
+        Assert.Contains($"would generate no values for {expectedName}.", message);
+        Assert.Contains("does not set Value.", message);
+        Assert.Contains($"public static Generator<{expectedName}> member", message);
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithAParameterlessConstructorThatSetsRequiredMembers_ShouldNotSuggestRequired()
+    {
+        // Act
+        var message = Error(nameof(Samples.Unset_preset)).Message;
+
+        // Assert
+        Assert.Contains("does not set Name. Accept the values to generate in the constructor", message);
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithNoSettableMembersOrSomeGeneratedValues_ShouldDeriveAGenerator()
+    {
+        // Act
+        var samples = Arguments(nameof(Samples.Nothing_to_set)).Sample(count: 50, seed: 21);
+
+        // Assert
+        Assert.All(samples, static a => Assert.IsType<Empty>(a.Values[0]));
+        Assert.All(samples, static a => Assert.IsType<Counter>(a.Values[1]));
+        Assert.True(samples.Select(static a => ((Annotated)a.Values[2]!).Id).Distinct().Count() > 1);
+    }
+
+    [Fact]
+    public void GeneratorResolver_WithARegisteredGeneratorForATypeItWouldReject_ShouldUseTheGenerator()
+    {
+        // Act
+        var samples = Arguments(nameof(Samples.Unset), typeof(SettingsRegistry)).Sample(count: 2, seed: 22);
+
+        // Assert
+        Assert.All(samples, static a => Assert.Equal("localhost", ((Settings)a.Values[0]!).Host));
     }
 
     [Fact]

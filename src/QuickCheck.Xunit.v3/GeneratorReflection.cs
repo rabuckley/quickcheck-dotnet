@@ -61,8 +61,13 @@ internal static class GeneratorReflection
     public static object EmptyDictionary(Type key, Type value, Type collection) =>
         Invoke(nameof(EmptyDictionaryOf), [key, value, collection]);
 
-    public static object Construct(Type type, ConstructorInfo constructor, Generator<object?>[] arguments) =>
-        Invoke(nameof(ConstructOf), type, constructor, arguments);
+    public static object Construct(
+        Type type,
+        ConstructorInfo constructor,
+        Generator<object?>[] arguments,
+        MemberInfo[] required,
+        Generator<object?>[] requiredValues) =>
+        Invoke(nameof(ConstructOf), type, constructor, arguments, required, requiredValues);
 
     private static object Invoke(string name, Type typeArgument, params object?[] arguments) =>
         Invoke(name, [typeArgument], arguments);
@@ -136,32 +141,59 @@ internal static class GeneratorReflection
 
     private static Generator<T[]> EmptyArrayOf<T>() => Generate.Constant(System.Array.Empty<T>());
 
-    private static Generator<T> ConstructOf<T>(ConstructorInfo constructor, Generator<object?>[] arguments) =>
-        Generate.Sequence(arguments).Select(values =>
+    private static Generator<T> ConstructOf<T>(
+        ConstructorInfo constructor,
+        Generator<object?>[] arguments,
+        MemberInfo[] required,
+        Generator<object?>[] requiredValues) =>
+        Generate.Sequence([.. arguments, .. requiredValues]).Select(values =>
         {
+            var constructorValues = values[..arguments.Length];
+            var memberValues = values[arguments.Length..];
+            object instance;
+
             try
             {
-                return (T)constructor.Invoke(values);
+                instance = constructor.Invoke(constructorValues);
             }
             catch (TargetInvocationException exception) when (exception.InnerException is not null)
             {
-                throw Rejected<T>(constructor, values, exception.InnerException);
+                var names = constructor.GetParameters().Select(static parameter => parameter.Name!);
+                throw Rejected<T>(
+                    "constructor", "arguments", new PropertyArguments([.. names], constructorValues), exception.InnerException);
             }
+
+            try
+            {
+                foreach (var (member, value) in required.Zip(memberValues))
+                {
+                    if (member is PropertyInfo property)
+                    {
+                        property.SetValue(instance, value);
+                    }
+                    else
+                    {
+                        ((FieldInfo)member).SetValue(instance, value);
+                    }
+                }
+            }
+            catch (TargetInvocationException exception) when (exception.InnerException is not null)
+            {
+                var names = required.Select(static member => member.Name);
+                throw Rejected<T>(
+                    "required members", "values", new PropertyArguments([.. names], memberValues), exception.InnerException);
+            }
+
+            return (T)instance;
         });
 
-    /// <summary>
-    /// A guard clause in the constructor turned down what the derived generator
-    /// produced, which is a fact about the definition rather than a property
-    /// failure: name the type and show the arguments, or the author sees only
-    /// the guard's own message with nothing to tie it back to QuickCheck.
-    /// </summary>
-    private static PropertyDefinitionException Rejected<T>(ConstructorInfo constructor, object?[] values, Exception inner)
+    private static PropertyDefinitionException Rejected<T>(
+        string source, string kind, PropertyArguments rejected, Exception inner)
     {
         var name = GeneratorResolver.TypeName(typeof(T));
-        var rejected = new PropertyArguments([.. constructor.GetParameters().Select(static parameter => parameter.Name!)], values);
 
         return new PropertyDefinitionException(
-            $"Deriving a generator for {name}: its constructor rejected the generated arguments ({rejected}). "
+            $"Deriving a generator for {name}: its {source} rejected the generated {kind} ({rejected}). "
             + $"Supply a generator with [Generator] or a public static Generator<{name}> member on the Generators type.",
             inner);
     }

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -32,7 +33,6 @@ internal sealed class GeneratorResolver
 
     private readonly Type? _registry;
     private readonly Type _testClass;
-    private readonly NullabilityInfoContext _nullability = new();
     private readonly List<Type> _ancestors = [];
 
     private GeneratorResolver(Type? registry, Type testClass)
@@ -69,7 +69,7 @@ internal sealed class GeneratorResolver
     private object ForParameterCore(ParameterInfo parameter, ParameterNullability? declaringType = null) =>
         parameter.GetCustomAttribute<GeneratorAttribute>() is { } named
             ? Named(named, parameter.ParameterType)
-            : ResolveTyped(parameter.ParameterType, ParameterNullability.Create(_nullability, parameter, declaringType));
+            : ResolveTyped(parameter.ParameterType, ParameterNullability.Create(parameter, declaringType));
 
     private object Named(GeneratorAttribute attribute, Type type)
     {
@@ -343,31 +343,91 @@ internal sealed class GeneratorResolver
         }
 
         var constructor = constructors[0];
+        var required = RequiredMembers(type, constructor);
+
+        if (constructor.GetParameters().Length == 0 && required.Length == 0)
+        {
+            ThrowIfWritable(type, constructor);
+        }
+
         _ancestors.Add(type);
 
         try
         {
             var arguments = constructor.GetParameters()
-                .Select(parameter =>
+                .Select(parameter => ForMember(
+                    type, parameter.Name!, parameter.ParameterType, () => ForParameterCore(parameter, nullability)))
+                .ToArray();
+
+            var requiredValues = required
+                .Select(member =>
                 {
-                    try
-                    {
-                        return GeneratorReflection.Box(parameter.ParameterType, ForParameterCore(parameter, nullability));
-                    }
-                    catch (PropertyDefinitionException exception)
-                    {
-                        throw new PropertyDefinitionException(
-                            $"in {TypeName(type)}, member '{parameter.Name}' ({TypeName(parameter.ParameterType)}): {exception.Message}");
-                    }
+                    var memberType = StaticMember.ValueType(member);
+
+                    return ForMember(
+                        type, member.Name, memberType,
+                        () => ResolveTyped(memberType, ParameterNullability.Create(member, nullability)));
                 })
                 .ToArray();
 
-            return GeneratorReflection.Construct(type, constructor, arguments);
+            return GeneratorReflection.Construct(type, constructor, arguments, required, requiredValues);
         }
         finally
         {
             _ancestors.RemoveAt(_ancestors.Count - 1);
         }
+    }
+
+    private static Generator<object?> ForMember(Type declaringType, string name, Type type, Func<object> resolve)
+    {
+        try
+        {
+            return GeneratorReflection.Box(type, resolve());
+        }
+        catch (PropertyDefinitionException exception)
+        {
+            throw new PropertyDefinitionException(
+                $"in {TypeName(declaringType)}, member '{name}' ({TypeName(type)}): {exception.Message}");
+        }
+    }
+
+    // Reordering a type's declarations must not change the values a seed generates.
+    private static MemberInfo[] RequiredMembers(Type type, ConstructorInfo constructor) =>
+        constructor.IsDefined(typeof(SetsRequiredMembersAttribute))
+            ? []
+            : [.. type.GetMembers(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+                .Where(static member => member is PropertyInfo or FieldInfo
+                    && member.IsDefined(typeof(RequiredMemberAttribute), inherit: false))
+                .OrderBy(static member => member.Name, StringComparer.Ordinal)];
+
+    private static void ThrowIfWritable(Type type, ConstructorInfo constructor)
+    {
+        var writable = type.GetMembers(BindingFlags.Public | BindingFlags.Instance)
+            .Where(static member => member switch
+            {
+                PropertyInfo property => property.SetMethod is { IsPublic: true } && property.GetIndexParameters().Length == 0,
+                FieldInfo field => !field.IsInitOnly,
+                _ => false
+            })
+            .Select(static member => member.Name)
+            .Distinct()
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        if (writable.Length == 0)
+        {
+            return;
+        }
+
+        var name = TypeName(type);
+        var fix = constructor.IsDefined(typeof(SetsRequiredMembersAttribute))
+            ? "Accept the values to generate in the constructor"
+            : "Mark the members to generate as required, accept them in the constructor";
+
+        throw new PropertyDefinitionException(
+            $"QuickCheck would generate no values for {name}. Its constructor has no parameters, and QuickCheck "
+            + $"does not set {string.Join(", ", writable)}. {fix}, or supply a generator with [Generator] or a "
+            + $"public static Generator<{name}> member on the Generators type.");
     }
 
     // Node<T> can contain Node<T[]>, which never repeats a closed type, so this counts the generic
@@ -413,7 +473,14 @@ internal sealed class GeneratorResolver
             return type.Name;
         }
 
-        var name = type.Name[..type.Name.IndexOf('`')];
-        return $"{name}<{string.Join(", ", type.GetGenericArguments().Select(TypeName))}>";
+        // A nested type's generic arguments start with those of its outer type.
+        var arguments = type.GetGenericArguments();
+        var outerCount = type.DeclaringType?.GetGenericArguments().Length ?? 0;
+        var outer = outerCount > 0 ? TypeName(type.DeclaringType!.MakeGenericType(arguments[..outerCount])) + "." : "";
+        var own = arguments[outerCount..];
+
+        return own.Length == 0
+            ? outer + type.Name
+            : $"{outer}{type.Name[..type.Name.IndexOf('`')]}<{string.Join(", ", own.Select(TypeName))}>";
     }
 }
