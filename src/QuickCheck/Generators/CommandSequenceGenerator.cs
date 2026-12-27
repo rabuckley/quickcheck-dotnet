@@ -85,7 +85,7 @@ internal sealed class CommandSequenceGenerator<TModel, TCommand, TSequence> : Ge
             }
         }
 
-        throw new DiscardException(
+        throw new DiscardException(DiscardReason.CommandPrecondition,
             $"No command satisfied its precondition after {QuickCheck.Generate.MaxFilterAttempts} attempts at step {step}.");
     }
 }

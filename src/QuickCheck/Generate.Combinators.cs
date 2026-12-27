@@ -56,7 +56,8 @@ public static partial class Generate
                     }
                 }
 
-                throw new DiscardException($"No value satisfied the filter after {MaxFilterAttempts} attempts.");
+                throw new DiscardException(DiscardReason.Filter,
+                    $"No value satisfied the filter after {MaxFilterAttempts} attempts.");
             });
         }
 

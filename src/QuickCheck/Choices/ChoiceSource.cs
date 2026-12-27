@@ -98,7 +98,7 @@ public sealed class ChoiceSource
 
         if (_depth >= MaxDepth)
         {
-            throw new DiscardException("Example exceeded the maximum number of nested draws.");
+            throw new DiscardException(DiscardReason.DepthLimit, "Example exceeded the maximum number of nested draws.");
         }
 
         var start = _count;
@@ -225,7 +225,7 @@ public sealed class ChoiceSource
     {
         if (_count >= MaxChoices)
         {
-            throw new DiscardException("Example exceeded the maximum number of choices.");
+            throw new DiscardException(DiscardReason.ChoiceLimit, "Example exceeded the maximum number of choices.");
         }
     }
 

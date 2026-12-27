@@ -390,6 +390,25 @@ foreach (var example in slices.Sample(count: 5, seed: 1))
 
 To print them as a check with your own `ReportOptions` would, pass those too: `ValueFormatter.Format(example, reportOptions)`.
 
+### Inspecting a generator
+
+Use `Inspect` with a projection to answer a question about a generator before writing a property. For example, how long are the lists?
+
+```csharp
+var lists = Generate.Integer<int>().List();
+var lengths = lists.Inspect(xs => xs.Count, count: 100, seed: 42);
+Console.WriteLine(lengths);
+// Accepted 100 of 100 samples, discarded 0 (seed 42). 0–17, p25 1, median 3, p75 8, p95 13, 17% zero, non-zero 1–17, median 5, p95 13
+```
+
+The draws match `Sample` with the same count and seed. If the generator runs out of attempts, `Inspect` returns the partial distribution with `IsComplete == false`. Check `AcceptedCount` and `DiscardsByReason`. Projection errors propagate.
+
+Project a fixed-width integer, `decimal`, `Half`, `float`, `double`, boolean, enum, string or a nullable form of these. Other projection types throw `NotSupportedException`.
+
+- `Distribution.Percentile(90)` returns an exact nearest-rank observation in its original numeric type. The median takes the lower middle of an even sample. Numeric ranges and percentiles exclude nulls, NaNs and infinities and are null without finite data. `NonFiniteCount` counts NaNs and infinities. When zeros dominate, use `NonZeroMinimum`, `NonZeroMedian`, `NonZeroP95` and `NonZeroMaximum` to see the remaining values.
+- `Distribution.Frequencies` shows the 16 most frequent categories, breaking ties by ordinal key. Projected strings are kept verbatim. `OtherCount` counts the rest. Inspection counts every distinct category, so memory use grows with the number of distinct keys.
+- `GeneratorInspection.EffectiveCategoryCount` is the equivalent number of equally common categories, calculated as `1 / sum(p²)` over **all** non-null categories. A 50/50 split gives 2 and a 99/1 split gives about 1.02. The result is null for numbers or when no category was observed.
+
 ## Properties
 
 `Property.ForAll` pairs one to three generators with a body. The body can indicate failure either by returning false or throwing an exception.
