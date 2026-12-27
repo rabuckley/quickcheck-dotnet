@@ -52,13 +52,28 @@ Use `[Example]` to keep testing a specific input even if the generator changes. 
 public void Division_is_total(int a, int b) => _ = a / b;
 ```
 
-QuickCheck runs explicit examples before generating values. It sorts them by their default report text, regardless of attribute order or custom formatters. The first failure ends the test without shrinking.
+QuickCheck converts compatible attribute arguments to the parameter type. For example, `[Example(3)]` supplies `3m` to a `decimal` parameter. To supply values such as `0.01m`, a `Guid` or a custom object directly, use `[MemberExample]`. Each row supplies one argument per parameter.
 
-Explicit examples don't count towards `RunCount` or `Classify` statistics. If `Property.Assume` discards one, the test output reports it as skipped.
+```csharp
+private static IEnumerable<object?[]> Prices => [[0.01m], [9.99m]];
 
-A replay token identifies a position in a seeded sequence, so a change to the generator can change the input. Replay runs only that example. Combining `[Property(Replay = …)]` with `[Example]` causes a discovery error on that test. In the core library, `Check` throws `ArgumentException` for the same combination.
+[Property]
+[MemberExample(nameof(Prices))]
+public bool Rounding_is_idempotent(decimal value) =>
+    Math.Round(Math.Round(value)) == Math.Round(value);
+```
 
-Each argument must match its parameter type or convert to it via `Convert.ChangeType`. For a `byte` parameter, `[Example(3)]` works but `[Example(300)]` fails discovery. You can supply an enum's underlying integer. For values you can't write as attribute arguments, such as a `decimal`, `DateTime` or `Guid`, use `Property.ForAll(…).Example(…)` inside a `[Fact]`.
+Name a static property, field or parameterless method returning `IEnumerable<object?[]>`. It can be private. QuickCheck looks on the type where you wrote the attribute, even when an override inherits it. To use another type, specify it explicitly as in `[MemberExample(typeof(Shared), nameof(Shared.Prices))]`.
+
+Supply a finite, repeatable sequence. QuickCheck reads it during discovery and again when the test runs. If the property mutates an object, create a fresh instance for each row. The failure report shows the object as the property left it.
+
+QuickCheck runs explicit examples before generating values. It checks `[Example]` pins first, sorted by their default report text regardless of attribute order or custom formatters. It then checks `[MemberExample]` sources in ordinal order by full type name and member name, preserving the order of rows in each source. The first failure ends the test without shrinking.
+
+Each parameter still needs a generator for the random checks. Explicit examples don't count towards `RunCount` or `Classify` statistics. If `Property.Assume` discards one, the test output reports it as skipped.
+
+A replay token identifies a position in a seeded sequence, so a change to the generator can change the input. Replay runs only that example. Combining `[Property(Replay = …)]` with `[Example]` or `[MemberExample]` causes a discovery error on that test. In the core library, `Check` throws `ArgumentException` for the same combination.
+
+Each argument must match its parameter type or convert to it via `Convert.ChangeType`. For a `byte` parameter, `[Example(3)]` works but `[Example(300)]` fails discovery. You can supply an enum's underlying integer.
 
 ## Where generators come from
 
@@ -109,7 +124,7 @@ public sealed class AccountTests
 | `RunCount`          | 100       | Examples to try before passing.                                                                    |
 | `MinDuration`       | 0         | Keeps generating examples for at least this many milliseconds. A `Timeout` must be longer. |
 | `Seed`              | random    | Fixes the example sequence.                                                                        |
-| `Replay`            | none      | A token from a failure report, for example `"3468194371:11"`; runs only that example. Not allowed with `[Example]`; see [Explicit examples](#explicit-examples). |
+| `Replay`            | none      | Runs only the example named by a token such as `"3468194371:11"`. Incompatible with [explicit examples](#explicit-examples). |
 | `MaxDiscardRatio`   | 10        | Discards allowed per passed example before the test fails as exhausted.                            |
 | `MaxShrinkAttempts` | 10,000    | Candidates the shrinker may try; 0 disables shrinking.                                             |
 | `MaxShrinkWork`     | 5,000,000 | Total choices shrinking may replay.                                                                |
