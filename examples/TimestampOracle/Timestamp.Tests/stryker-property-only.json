@@ -1,0 +1,10 @@
+{
+  "stryker-config": {
+    "project": "Timestamp.Core.csproj",
+    "mutate": ["**/TimestampShift.cs"],
+    "test-runner": "mtp",
+    "test-case-filter": "FullyQualifiedName~Whole_days_preserve_the_exact_instant",
+    "reporters": ["cleartext", "json"],
+    "concurrency": 2
+  }
+}
