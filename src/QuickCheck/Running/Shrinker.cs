@@ -55,6 +55,7 @@ internal sealed class Shrinker<T>
         {
             Minimal = _best,
             Attempts = _budget.Attempts,
+            Work = _budget.Work,
             Shrinks = _shrinks,
             Limit = _budget.LimitReached
         };

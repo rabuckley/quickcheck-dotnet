@@ -1,4 +1,5 @@
 using QuickCheck.Choices;
+using QuickCheck.Running;
 
 namespace QuickCheck;
 
@@ -42,28 +43,72 @@ public abstract class Generator<T>
         ArgumentOutOfRangeException.ThrowIfNegative(count);
 
         var samples = new List<T>(count);
-        var maxRuns = checked(count * 100 + 100);
+        DrawSamples(count, seed, samples.Add);
 
-        for (var run = 0; samples.Count < count; run++)
+        if (samples.Count < count)
         {
-            if (run >= maxRuns)
-            {
-                throw new InvalidOperationException(
-                    $"Only {samples.Count} of {count} samples could be generated; the generator discards too many values.");
-            }
-
-            var source = ChoiceSource.ForSampling(Xoshiro256StarStar.ForRun(seed, run));
-
-            try
-            {
-                samples.Add(source.Draw(this));
-            }
-            catch (DiscardException)
-            {
-                // A filtered-out sample; try the next run.
-            }
+            throw new InvalidOperationException(
+                $"Only {samples.Count} of {count} samples could be generated; the generator discards too many values.");
         }
 
         return samples;
+    }
+
+    /// <summary>
+    /// Calls <paramref name="projection"/> once per successful draw in <see cref="Sample"/> order
+    /// for the same count and seed. Returns partial results after <c>100 * count + 100</c> draws
+    /// if too few succeed. Projection exceptions propagate, including <see cref="DiscardException"/>.
+    /// </summary>
+    /// <typeparam name="TValue">
+    /// Use a native or fixed-width integer up to 128 bits, <see cref="Half"/>,
+    /// <see cref="float"/>, <see cref="double"/>, <see cref="decimal"/>, <see cref="bool"/>,
+    /// an enum, a nullable form of these types or <see cref="string"/>.
+    /// </typeparam>
+    /// <returns>
+    /// The distribution and discard counts. The keys preserve projected strings verbatim.
+    /// </returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is negative.</exception>
+    /// <exception cref="OverflowException">The draw limit exceeds <see cref="int.MaxValue"/>.</exception>
+    /// <exception cref="NotSupportedException"><typeparamref name="TValue"/> is unsupported.</exception>
+    public GeneratorInspection Inspect<TValue>(Func<T, TValue> projection, int count = 100, ulong seed = 0)
+    {
+        ArgumentNullException.ThrowIfNull(projection);
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+
+        var distribution = DistributionBuilder.Create(typeof(TValue), exact: true);
+        var discards = new Dictionary<DiscardReason, int>();
+        DrawSamples(count, seed, value => distribution.Add(projection(value)), discards);
+
+        return new GeneratorInspection(seed, count, distribution, discards.AsReadOnly());
+    }
+
+    private void DrawSamples(
+        int count, ulong seed, Action<T> accept, Dictionary<DiscardReason, int>? discards = null)
+    {
+        var maxRuns = checked(count * 100 + 100);
+        var accepted = 0;
+
+        for (var run = 0; run < maxRuns && accepted < count; run++)
+        {
+            var source = ChoiceSource.ForSampling(Xoshiro256StarStar.ForRun(seed, run));
+            T value;
+
+            try
+            {
+                value = source.Draw(this);
+            }
+            catch (DiscardException discard)
+            {
+                if (discards is not null)
+                {
+                    discards[discard.Reason] = discards.GetValueOrDefault(discard.Reason) + 1;
+                }
+
+                continue;
+            }
+
+            accept(value);
+            accepted++;
+        }
     }
 }

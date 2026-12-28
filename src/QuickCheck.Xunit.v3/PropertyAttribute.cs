@@ -36,6 +36,15 @@ public class PropertyAttribute(
     : FactAttribute(sourceFilePath, sourceLineNumber)
 {
     /// <summary>
+    /// Adds input distributions and discards to test output.
+    /// See <see cref="CheckOptions.Diagnostics"/>.
+    /// </summary>
+    public bool Diagnostics { get; set; }
+
+    /// <summary>Reports phase timings. See <see cref="CheckOptions.MeasureTime"/>.</summary>
+    public bool MeasureTime { get; set; }
+
+    /// <summary>
     /// Sets <see cref="CheckOptions.RunCount"/> for fresh examples.
     /// Zero (the default) uses the library default.
     /// </summary>
@@ -137,6 +146,11 @@ public class PropertyAttribute(
     internal CheckOptions ToCheckOptions(IXunitTestMethod testMethod)
     {
         var options = CheckOptions.Default;
+
+        if (Diagnostics || MeasureTime)
+        {
+            options = options with { Diagnostics = Diagnostics, MeasureTime = MeasureTime };
+        }
 
         if (RunCount < 0)
         {

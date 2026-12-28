@@ -12,6 +12,7 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="QuickCheck.Tests" />
+        <InternalsVisibleTo Include="QuickCheck.Xunit.v3" />
     </ItemGroup>
 
 </Project>

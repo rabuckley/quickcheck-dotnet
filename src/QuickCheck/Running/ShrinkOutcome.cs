@@ -9,6 +9,8 @@ internal sealed record ShrinkOutcome<T>
 
     public required int Attempts { get; init; }
 
+    public required long Work { get; init; }
+
     public required int Shrinks { get; init; }
 
     public required ShrinkLimit Limit { get; init; }

@@ -9,10 +9,10 @@ internal static class ExplicitExamples
         method.IsDefined(typeof(ExampleAttribute), inherit: true)
         || method.IsDefined(typeof(MemberExampleAttribute), inherit: true);
 
-    public static PropertyArguments[] Read(MethodInfo method, ParameterInfo[] parameters, string[] names)
+    public static PropertyArguments[] Read(MethodInfo method, ParameterInfo[] parameters)
     {
         var examples = method.GetCustomAttributes<ExampleAttribute>()
-            .Select(attribute => Bind(attribute.Values, parameters, names, "[Example]"))
+            .Select(attribute => Bind(attribute.Values, parameters, "[Example]"))
             .ToList();
 
         examples.Sort(static (left, right) => StringComparer.Ordinal.Compare(left.ToString(), right.ToString()));
@@ -41,7 +41,7 @@ internal static class ExplicitExamples
                         throw new PropertyDefinitionException($"{source} row {row} is null.");
                     }
 
-                    examples.Add(Bind(values, parameters, names, $"{source} row {row}"));
+                    examples.Add(Bind(values, parameters, $"{source} row {row}"));
                     row++;
                 }
             }
@@ -103,7 +103,7 @@ internal static class ExplicitExamples
     }
 
     private static PropertyArguments Bind(
-        IReadOnlyList<object?> values, ParameterInfo[] parameters, string[] names, string source)
+        IReadOnlyList<object?> values, ParameterInfo[] parameters, string source)
     {
         if (values.Count != parameters.Length)
         {
@@ -118,7 +118,7 @@ internal static class ExplicitExamples
             arguments[argument] = Coerce(values[argument], parameters[argument], source);
         }
 
-        return new PropertyArguments(names, arguments);
+        return new PropertyArguments(parameters, arguments);
     }
 
     private static object? Coerce(object? value, ParameterInfo parameter, string source)

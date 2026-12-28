@@ -12,6 +12,7 @@ This package is the core library containing generators, properties, shrinking an
 - [Stateful testing](#stateful-testing)
 - [Reproducing failures](#reproducing-failures)
   - [Remembering failures](#remembering-failures)
+- [Input diagnostics](#input-diagnostics)
 - [Statistics](#statistics)
 - [How shrinking works](#how-shrinking-works)
 
@@ -37,6 +38,8 @@ public void Reversing_twice_is_the_identity()
 ```
 
 The test encodes the property that _for all lists of integers, reversing twice gives back the original._ Each run tries 100 generated lists, including empty, long and full of extreme values.
+
+To see which inputs reached a passing property, use [input diagnostics](#input-diagnostics).
 
 When a property test fails the input that broke it is often large and contains irrelevant detail so QuickCheck shrinks it and reports the smallest input it can find that still fails:
 
@@ -390,6 +393,25 @@ foreach (var example in slices.Sample(count: 5, seed: 1))
 
 To print them as a check with your own `ReportOptions` would, pass those too: `ValueFormatter.Format(example, reportOptions)`.
 
+### Inspecting a generator
+
+Use `Inspect` with a projection to answer a question about a generator before writing a property. For example, how long are the lists?
+
+```csharp
+var lists = Generate.Integer<int>().List();
+var lengths = lists.Inspect(xs => xs.Count, count: 100, seed: 42);
+Console.WriteLine(lengths);
+// Accepted 100 of 100 samples, discarded 0 (seed 42). 0–17, p25 1, median 3, p75 8, p95 13, 17% zero, non-zero 1–17, median 5, p95 13
+```
+
+The draws match `Sample` with the same count and seed. If the generator runs out of attempts, `Inspect` returns the partial distribution with `IsComplete == false`. Check `AcceptedCount` and `DiscardsByReason`. Projection errors propagate.
+
+Project a fixed-width integer, `decimal`, `Half`, `float`, `double`, boolean, enum, string or a nullable form of these. Other projection types throw `NotSupportedException`.
+
+- `Distribution.Percentile(90)` returns an exact nearest-rank observation in its original numeric type. The median takes the lower middle of an even sample. Numeric ranges and percentiles exclude nulls, NaNs and infinities and are null without finite data. `NonFiniteCount` counts NaNs and infinities. When zeros dominate, use `NonZeroMinimum`, `NonZeroMedian`, `NonZeroP95` and `NonZeroMaximum` to see the remaining values.
+- `Distribution.Frequencies` shows the 16 most frequent categories, breaking ties by ordinal key. Projected strings are kept verbatim. `OtherCount` counts the rest. Inspection counts every distinct category, so memory use grows with the number of distinct keys.
+- `GeneratorInspection.EffectiveCategoryCount` is the equivalent number of equally common categories, calculated as `1 / sum(p²)` over **all** non-null categories. A 50/50 split gives 2 and a 99/1 split gives about 1.02. The result is null for numbers or when no category was observed.
+
 ## Properties
 
 `Property.ForAll` pairs one to three generators with a body. The body can indicate failure either by returning false or throwing an exception.
@@ -486,6 +508,8 @@ Configure via `CheckOptions`. Only set what you need:
 | `MaxDiscardRatio`    | 10        | Discards allowed per passed example before the check is `Exhausted`, or sooner once that outcome is all but certain.      |
 | `MaxShrinkAttempts`  | 10,000    | Candidates the shrinker may try; 0 disables shrinking.                                                                    |
 | `MaxShrinkWork`      | 5,000,000 | Total choices shrinking may replay, which bounds the work one very large counterexample can cost.                         |
+| `Diagnostics`        | false     | [Show input distributions, warnings and discard reasons](#input-diagnostics). |
+| `MeasureTime`        | false     | [Measure generation, body and shrinking time](#measuring-execution-time). |
 | `CoverageConfidence` | none      | Checks `Cover` requirements to a stated certainty and fails on a known miss; see [Checking coverage](#checking-coverage). |
 | `Report`             | see right | How the report prints values. `Formatters` [formats your own types](#formatting-your-own-types); `MaxItems` (100) limits the items printed from each collection. |
 
@@ -726,6 +750,70 @@ The directory resolves against the working directory when you construct the stor
 
 Concurrent writers create separate files and identical tokens share one file. A simultaneous removal and save of the same token can leave it absent. QuickCheck ignores malformed or unreadable entries and reports a failed save without changing the test outcome.
 
+## Input diagnostics
+
+A generator can produce varied inputs while an assumption throws away every interesting case. Here the assumption accidentally selects only empty lists.
+
+```csharp
+var lists = Generate.Integer<int>().List();
+var result = Property.ForAll(lists, xs =>
+{
+    Property.Assume(xs.Count == 0);
+    return xs.AsEnumerable().Reverse().Reverse().SequenceEqual(xs);
+}).Check(new CheckOptions { Seed = 42, Diagnostics = true });
+
+Console.WriteLine(result);
+result.ThrowIfFailed();
+```
+
+```text
+Passed 100 tests with 445 discards (seed 42).
+Input warnings
+  List was empty in all 100 passes.
+    95% upper confidence bound for the non-empty rate in passes  2.95%.
+    Non-empty  445/545 (81.7%) at body entry, 0/100 (0%) in passes, down 81.7 percentage points.
+  Discarded 445 of 545 attempts (81.7%).
+Discards
+  Body  445 (Property.Assume)
+  5.45 attempts per fresh pass
+```
+
+Partial filtering also shows up. Change the assumption to `Property.Assume(xs.Count is 0 or 10)`. The property passes without warnings, but the proportion of non-empty lists changes substantially.
+
+```text
+    Non-empty  374/455 (82.2%) at body entry, 19/100 (19%) in passes, down 63.2 percentage points.
+```
+
+Read `result.Diagnostics.Inputs` from `Check` or `CheckAsync` for each path's `Distribution` and optional `Warning`. Observations happen before the body can mutate its input. Distributions count fresh passes only. Pins, saved retries, direct replay and shrink candidates stay separate. The report includes distributions on a pass, exhaustion or insufficient coverage. For a counterexample, inspect the result for earlier passes.
+
+The report compares inputs at body entry (fresh passes and body discards) with the passes alone. Generation discards never reach the body. The report compares only paths measured throughout both groups and ranks up to five warnings and five distribution rows by the largest change on each path. The non-null, non-empty and finite nonzero rates all include nulls in their denominators.
+
+For example, with `Generate.Between(1, 100)`, `Property.Assume(x <= 20)` and seed 42, every input is nonzero. The report still shows what the assumption removed.
+
+```text
+  Int32  1–20, p25 3, median 8, p75 14, p95 18
+    Values above 20 fell from 351/451 (77.8%) to 0/100 (0%).
+```
+
+For numbers and lengths, `NumericDistance` is the largest absolute change in the fraction above any threshold (the Kolmogorov–Smirnov distance). `NumericThreshold` gives the lowest observed threshold attaining that distance. Both fractions use finite observations only. The distance describes the change. A two-sample significance test would assume independent samples, but the passes are a subset of the inputs at body entry.
+
+For booleans and enums, the report ranks by the largest change in any one category, counting null separately. `CategoryDistance` still measures total variation across all categories. Identical proportions give 0. When passes and discards share no categories, total variation equals the fraction discarded, even if every value appeared just once.
+
+- An input warning requires at least 100 fresh passes, with every observation present and always null, empty or numerically zero. If a case has a constant probability `p` in each of `n` independent passes, the chance of missing it every time is `(1 - p)^n`. Setting that chance to 5% gives the exact one-sided 95% upper confidence bound for that case, `1 - 0.05^(1/n)`. Treat it as a guide when the run length depends on the observations.
+- In 100 passes a 3% case has a 4.8% chance of going unseen, and a 1% case has a 36.6% chance. For at least a 95% chance of seeing a case with rate `p` at least once, plan for `ceil(log(0.05) / log(1 - p))` passes. That takes 299 passes at 1% or 2,995 at 0.1%. Diagnostics never fail the check. Use [`Cover` and `CoverageConfidence`](#checking-coverage) to enforce a requirement.
+- `HasHighDiscardRate` flags a discard rate of at least 80% after 100 fresh attempts. If the check gives up sooner, it flags only runs where every fresh attempt was discarded. `GenerationDiscards` and `BodyDiscards` count whole examples by reason. A `Where` retry within one draw costs time but only exhausting its retries discards the example.
+- QuickCheck tracks up to 16 paths across arguments and their direct public fields and recognized auto-properties. It measures string, array and list lengths without printing their contents. Numeric values and enum names can appear in output. Computed getters are skipped. Values with custom formatters and collections it cannot measure safely count as non-null, and the report shows their share as `not measured`. A path with only such values is omitted. A null parent leaves its member paths unobserved. Trimming can hide members. `OmittedCount` counts known skipped paths.
+- Checks keep exact numeric ranges and counts of negative, zero and positive values. Beyond 4,096 finite nonzero observations per path, `PercentilesEstimated` flags percentiles estimated from separate reproducible samples of negative and positive values that share the 4,096 slots. QuickCheck omits `NumericDistance` and `NumericThreshold` if either passes or body discards exceed this limit or lack finite observations.
+- Checks track up to 4,096 distinct categories separately for passes and body discards. Beyond that limit, frequent categories can still enter the summary. `FrequencyErrorBound` gives the maximum undercount for each reported category. `OtherCount` includes unassigned observations. `CategoryDistance` is omitted if either group uses approximate counts, lacks observations or has unmeasured values. Use [`Inspect`](#inspecting-a-generator) for larger exact samples or a computed projection.
+
+### Measuring execution time
+
+Set `MeasureTime = true` on `CheckOptions`, independently of `Diagnostics`. `result.Diagnostics.Timings` separates fresh generation and awaited body time from pinned examples, saved failures, replay, shrinking and counterexample rebuilding. Both options report discard reasons and shrink work. `result.ShrinkWork` counts choices consumed across `ShrinkAttempts`, including padding. `Shrinks` counts accepted reductions.
+
+With discards, the report shows `FreshAttempts / FreshPasses`. Timing also shows generation and body time per fresh pass. These averages include discarded work and any final failure, and are omitted when no fresh example passed.
+
+Neither option draws extra examples. With `MinDuration`, observation takes time, so a timed check can stop at a different point in the same seeded sequence.
+
 ## Statistics
 
 A property can pass while exercising almost nothing. Four methods report what each example exercised and the passing report prints the distribution:
@@ -767,7 +855,9 @@ The check then treats `RunCount` as the fewest examples that must pass and looks
 
 A true rate near the minimum is the slowest to decide, and a small minimum needs far more examples than a large one: with the defaults, a rate at a 50% minimum decides after about 6,400 examples, one in the middle of the tolerance band after about 25,600, and a rate at a 1% minimum takes around a million. A rate between `Tolerance` (0.9 by default) times the minimum and the minimum may be accepted or rejected, so state the minimum you need rather than the rate you expect. [Haskell QuickCheck's rule](https://hackage-content.haskell.org/package/QuickCheck-2.18.0.0/docs/Test-QuickCheck.html#t:Confidence) for `Certainty` is 100 times the number of `Cover` calls in the suite, times how often the suite is expected to run, for a 1% chance of a wrong failure over the project's lifetime.
 
-Each look tests the requirement's count against the stated minimum and against `Tolerance` times the minimum with [binomial Chernoff tail bounds](https://www.probabilitycourse.com/chapter6/6_2_3_chernoff_bounds.php), which hold for any sample size and any rate, however rare the event, where a normal approximation such as the Wilson interval does not. Each look spends half the error budget the previous look left, split between the two tails, so the chance of a wrong decision across every look of a check is at most `1 / Certainty` per requirement, given independent examples with a fixed hit probability. The bounds are exact inequalities rather than approximations, so they can ask for more examples than an approximate interval would. The range on the default warning line, which prints without `CoverageConfidence`, is the 95% equal-tailed credible interval of the Jeffreys posterior Beta(½, ½), which [Brown, Cai and DasGupta](https://doi.org/10.1214/ss/1009213286) recommend; it is computed from the regularized incomplete beta function ([DLMF 8.17](https://dlmf.nist.gov/8.17)'s continued fraction, with a Lanczos log-gamma).
+Each look tests the requirement's count against the stated minimum and against `Tolerance` times the minimum with [binomial Chernoff tail bounds](https://www.probabilitycourse.com/chapter6/6_2_3_chernoff_bounds.php), which hold for any sample size and any rate, however rare the event, where a normal approximation such as the Wilson interval does not. Each look spends half the error budget the previous look left, split between the two tails, so the chance of a wrong decision across every look of a check is at most `1 / Certainty` per requirement, given independent examples with a fixed hit probability. The bounds are exact inequalities rather than approximations, so they can ask for more examples than an approximate interval would.
+
+The default coverage warning without `CoverageConfidence` shows the Jeffreys interval recommended by [Brown, Cai and DasGupta](https://doi.org/10.1214/ss/1009213286). It takes the middle 95% of the posterior under the Beta(½, ½) prior. With no hits or all hits, QuickCheck extends the interval to 0 or 1 respectively, including 97.5% of the posterior. QuickCheck computes the quantiles from the regularized incomplete beta function ([DLMF 8.17](https://dlmf.nist.gov/8.17)'s continued fraction, with a Lanczos log-gamma).
 
 ## How shrinking works
 

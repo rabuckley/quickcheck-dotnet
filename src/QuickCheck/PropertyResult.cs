@@ -80,21 +80,18 @@ internal static class PropertyResult
     };
 
     public static PropertyResult<T> Falsified<T>(
-        ulong seed,
         int testsRun,
         int discards,
         ExplicitExampleCounts explicitExamples,
         Counterexample<T> original,
         Counterexample<T> minimal,
         Replay replay,
-        int shrinkAttempts,
-        int shrinks,
-        ShrinkLimit shrinkLimit,
+        ShrinkOutcome<T> shrinking,
         PropertyStatistics statistics,
         FailureStoreStatus status) => new()
     {
         Outcome = PropertyOutcome.Falsified,
-        Seed = seed,
+        Seed = replay.Seed,
         TestsRun = testsRun,
         Discards = discards,
         ExplicitExamplesRun = explicitExamples.Run,
@@ -103,10 +100,11 @@ internal static class PropertyResult
         Original = original,
         Minimal = minimal,
         Replay = replay,
-        ShrinkAttempts = shrinkAttempts,
-        Shrinks = shrinks,
+        ShrinkAttempts = shrinking.Attempts,
+        ShrinkWork = shrinking.Work,
+        Shrinks = shrinking.Shrinks,
         StoreStatus = status,
-        ShrinkLimit = shrinkLimit
+        ShrinkLimit = shrinking.Limit
     };
 
     /// <summary>

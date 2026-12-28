@@ -1,40 +1,20 @@
-using System.Text;
+using System.Reflection;
 
 namespace QuickCheck.Xunit;
 
-internal sealed class PropertyArguments
+internal sealed class PropertyArguments(ParameterInfo[] parameters, object?[] values) : INamedArguments
 {
-    private readonly string[] _names;
+    public IReadOnlyList<ParameterInfo> Parameters => parameters;
 
-    public PropertyArguments(string[] names, object?[] values)
-    {
-        _names = names;
-        Values = values;
-    }
-
-    public object?[] Values { get; }
+    public object?[] Values { get; } = values;
 
     public override string ToString() => Format(ValueFormatter.Format);
 
-    public string Format(Func<object?, string> formatValue)
-    {
-        if (Values.Length == 0)
-        {
-            return "(no arguments)";
-        }
+    public string Format(Func<object?, string> formatValue) =>
+        Format(parameters.Select(static parameter => parameter.Name!), Values, formatValue);
 
-        var text = new StringBuilder();
-
-        for (var i = 0; i < Values.Length; i++)
-        {
-            if (i > 0)
-            {
-                text.Append(", ");
-            }
-
-            text.Append(_names[i]).Append(" = ").Append(formatValue(Values[i]));
-        }
-
-        return text.ToString();
-    }
+    public static string Format(IEnumerable<string> names, object?[] arguments, Func<object?, string> formatValue) =>
+        arguments.Length == 0
+            ? "(no arguments)"
+            : string.Join(", ", names.Zip(arguments, (name, value) => $"{name} = {formatValue(value)}"));
 }

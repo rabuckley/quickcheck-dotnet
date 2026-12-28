@@ -40,7 +40,7 @@ internal sealed class HashSetGenerator<T> : Generator<HashSet<T>>
                 return true;
             }
 
-            throw new DiscardException(
+            throw new DiscardException(DiscardReason.DistinctElement,
                 $"No distinct element was generated after {QuickCheck.Generate.MaxFilterAttempts} attempts.");
         });
 

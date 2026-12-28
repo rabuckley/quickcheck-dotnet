@@ -26,6 +26,7 @@ Top-level generators are built outside timed methods except in `DeriveGenerator`
 | `GenerationBenchmarks` | Draw a full-range `int` or one list containing 2–8 lists of 4–16 integers each. |
 | `CompositionBenchmarks` | Draw a dependent pair `0 <= min <= max <= 1000`. Setup checks that LINQ and the direct `Generate.From` baseline yield identical pairs. |
 | `PropertyBenchmarks` | Run one successful check of 1, 100 or 1,000 examples with seed 42. Both the constant control and full-range integer generator use the same widened square predicate. Setup verifies the requested number of passes and zero discards. Compare costs across run counts to distinguish fixed setup from per-example work. |
+| `DiagnosticBenchmarks` | Check 100 seeded baskets with both options off, input diagnostics on or timing on. Each measurement includes generation and checking and excludes report formatting. |
 | `ShrinkingBenchmarks` | Run one failing check with seed 2. Both methods start with the same 256 integers. The baseline disables shrinking. The other must shrink to `[100]` without exhausting 10,000 attempts or 5,000,000 replayed choices. |
 | `XunitBenchmarks` | Either derive a generator from a cached parameter using the xUnit adapter, or draw one order with nested lines and a nullable note from the previously derived generator. Derivation measures repeated calls with warm runtime metadata, excluding method lookup and test discovery. |
 

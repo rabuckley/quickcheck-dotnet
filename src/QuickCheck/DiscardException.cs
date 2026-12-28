@@ -10,7 +10,10 @@ namespace QuickCheck;
 /// </remarks>
 public sealed class DiscardException : Exception
 {
-    internal DiscardException(string message) : base(message)
+    internal DiscardException(DiscardReason reason, string message) : base(message)
     {
+        Reason = reason;
     }
+
+    internal DiscardReason Reason { get; }
 }

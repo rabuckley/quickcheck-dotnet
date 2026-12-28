@@ -56,16 +56,27 @@ internal sealed class PropertyRunner<T>
                 nameof(options));
         }
 
-        return RunAsync(options, examples, cancellationToken);
+        return options.Diagnostics || options.MeasureTime
+            ? RunWithDiagnosticsAsync(options, examples, cancellationToken)
+            : RunAsync(options, examples, cancellationToken, null);
+    }
+
+    private async ValueTask<PropertyResult<T>> RunWithDiagnosticsAsync(
+        CheckOptions options, IReadOnlyList<T> examples, CancellationToken cancellationToken)
+    {
+        var diagnostics = new RunDiagnostics(options, _timeProvider);
+        var result = await RunAsync(options, examples, cancellationToken, diagnostics).ConfigureAwait(false);
+        result.Diagnostics = diagnostics.Snapshot(result.TestsRun);
+        return result;
     }
 
     private async ValueTask<PropertyResult<T>> RunAsync(
-        CheckOptions options, IReadOnlyList<T> examples, CancellationToken cancellationToken)
+        CheckOptions options, IReadOnlyList<T> examples, CancellationToken cancellationToken, RunDiagnostics? diagnostics)
     {
         if (options.Replay is { } replay)
         {
             return await CheckSingleAsync(
-                replay, ExplicitExampleCounts.None, default, options, cancellationToken)
+                replay, ExplicitExampleCounts.None, default, options, cancellationToken, diagnostics?.Timings)
                 .ConfigureAwait(false);
         }
 
@@ -81,7 +92,11 @@ internal sealed class PropertyRunner<T>
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var pinned = await ExampleRun.ExecuteAsync(value, _body, cancellationToken).ConfigureAwait(false);
+            BodyOutcome pinned;
+            using (diagnostics?.Timings?.Measure(RunPhase.PinnedExamples))
+            {
+                pinned = await ExampleRun.ExecuteAsync(value, _body, cancellationToken).ConfigureAwait(false);
+            }
 
             switch (pinned)
             {
@@ -113,7 +128,7 @@ internal sealed class PropertyRunner<T>
             {
                 var status = new FailureStoreStatus(ReplayedPath: store.PathFor(saved));
                 var result = await CheckSingleAsync(
-                    saved, explicitExamples, status, options, cancellationToken)
+                    saved, explicitExamples, status, options, cancellationToken, diagnostics?.Timings)
                     .ConfigureAwait(false);
                 if (result.IsFalsified || result.IsGenerationFailed)
                 {
@@ -135,7 +150,7 @@ internal sealed class PropertyRunner<T>
 
             var source = ChoiceSource.FromRandom(Xoshiro256StarStar.ForRun(seed, run));
 
-            var example = await ExampleRun.ExecuteAsync(source, _generator, _body, cancellationToken)
+            var example = await ExampleRun.ExecuteAsync(source, _generator, _body, cancellationToken, diagnostics)
                 .ConfigureAwait(false);
 
             switch (example)
@@ -205,7 +220,8 @@ internal sealed class PropertyRunner<T>
                         Snapshot(),
                         options.FailureStore?.Save(token) ?? default,
                         options,
-                        cancellationToken).ConfigureAwait(false);
+                        cancellationToken,
+                        diagnostics?.Timings).ConfigureAwait(false);
 
                 case ExampleRun<T>.GenerationFailed generationFailure:
                     var failedDraw = new Replay(seed, run);
@@ -224,7 +240,6 @@ internal sealed class PropertyRunner<T>
             }
         }
 
-        // The clock comes last, so that the examples before RunCount do not pay for reading it.
         bool HasRunLongEnough() => passed >= options.RunCount
             && (passed + discards >= MaxTimedExamples
                 || _timeProvider.GetElapsedTime(started) >= options.MinDuration);
@@ -243,14 +258,19 @@ internal sealed class PropertyRunner<T>
         ExplicitExampleCounts explicitExamples,
         FailureStoreStatus status,
         CheckOptions options,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        RunTimings? timings)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         var source = ChoiceSource.FromRandom(Xoshiro256StarStar.ForRun(replay.Seed, replay.Run));
 
-        var example = await ExampleRun.ExecuteAsync(source, _generator, _body, cancellationToken)
-            .ConfigureAwait(false);
+        var phase = options.Replay is null ? RunPhase.SavedFailures : RunPhase.Replay;
+        ExampleRun<T> example;
+        using (timings?.Measure(phase))
+        {
+            example = await ExampleRun.ExecuteAsync(source, _generator, _body, cancellationToken).ConfigureAwait(false);
+        }
 
         // A replayed example reports its labels but is never held to a coverage requirement: one
         // example cannot meet a distribution.
@@ -265,7 +285,8 @@ internal sealed class PropertyRunner<T>
                 PropertyStatistics.Empty,
                 status,
                 options,
-                cancellationToken).ConfigureAwait(false),
+                cancellationToken,
+                timings).ConfigureAwait(false),
             ExampleRun<T>.Passed passed => PropertyResult.Passed<T>(
                 replay.Seed,
                 testsRun: 1,
@@ -303,24 +324,25 @@ internal sealed class PropertyRunner<T>
         PropertyStatistics statistics,
         FailureStoreStatus status,
         CheckOptions options,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        RunTimings? timings)
     {
-        var shrinker = new Shrinker<T>(_generator, _body, failure, options, cancellationToken);
-        var outcome = await shrinker.RunAsync().ConfigureAwait(false);
+        ShrinkOutcome<T> outcome;
+        using (timings?.Measure(RunPhase.Shrinking))
+        {
+            var shrinker = new Shrinker<T>(_generator, _body, failure, options, cancellationToken);
+            outcome = await shrinker.RunAsync().ConfigureAwait(false);
+        }
+
+        Counterexample<T> original, minimal;
+        using (timings?.Measure(RunPhase.Counterexamples))
+        {
+            original = Regenerated(failure, options.Report, cancellationToken);
+            minimal = Regenerated(outcome.Minimal, options.Report, cancellationToken);
+        }
 
         return PropertyResult.Falsified(
-            replay.Seed,
-            testsRun,
-            discards,
-            explicitExamples,
-            Regenerated(failure, options.Report, cancellationToken),
-            Regenerated(outcome.Minimal, options.Report, cancellationToken),
-            replay,
-            outcome.Attempts,
-            outcome.Shrinks,
-            outcome.Limit,
-            statistics,
-            status);
+            testsRun, discards, explicitExamples, original, minimal, replay, outcome, statistics, status);
     }
 
     // The body may have changed the value it ran on, so this draws the value again.

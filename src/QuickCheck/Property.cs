@@ -25,7 +25,7 @@ public static class Property
     {
         if (!condition)
         {
-            throw new DiscardException("An assumption did not hold.");
+            throw new DiscardException(DiscardReason.Assumption, "An assumption did not hold.");
         }
     }
 

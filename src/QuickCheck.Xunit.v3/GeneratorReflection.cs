@@ -159,8 +159,8 @@ internal static class GeneratorReflection
             catch (TargetInvocationException exception) when (exception.InnerException is not null)
             {
                 var names = constructor.GetParameters().Select(static parameter => parameter.Name!);
-                throw Rejected<T>(
-                    "constructor", "arguments", new PropertyArguments([.. names], constructorValues), exception.InnerException);
+                var rejected = PropertyArguments.Format(names, constructorValues, ValueFormatter.Format);
+                throw Rejected<T>("constructor", "arguments", rejected, exception.InnerException);
             }
 
             try
@@ -180,15 +180,15 @@ internal static class GeneratorReflection
             catch (TargetInvocationException exception) when (exception.InnerException is not null)
             {
                 var names = required.Select(static member => member.Name);
-                throw Rejected<T>(
-                    "required members", "values", new PropertyArguments([.. names], memberValues), exception.InnerException);
+                var rejected = PropertyArguments.Format(names, memberValues, ValueFormatter.Format);
+                throw Rejected<T>("required members", "values", rejected, exception.InnerException);
             }
 
             return (T)instance;
         });
 
     private static PropertyDefinitionException Rejected<T>(
-        string source, string kind, PropertyArguments rejected, Exception inner)
+        string source, string kind, string rejected, Exception inner)
     {
         var name = GeneratorResolver.TypeName(typeof(T));
 

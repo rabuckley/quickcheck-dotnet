@@ -13,7 +13,7 @@ internal abstract record BodyOutcome
         public ExampleStatistics? Statistics { get; init; }
     }
 
-    public sealed record Discarded : BodyOutcome;
+    public sealed record Discarded(DiscardReason Reason) : BodyOutcome;
 
     public sealed record Failed : BodyOutcome
     {

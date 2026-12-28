@@ -17,28 +17,39 @@ internal static class ExampleRun
         ChoiceSource source,
         Generator<T> generator,
         Func<T, ValueTask<bool>> body,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        RunDiagnostics? diagnostics = null)
     {
         T value;
 
-        try
+        using (diagnostics?.BeginGeneration())
         {
-            value = source.Draw(generator);
-        }
-        catch (DiscardException)
-        {
-            return new ExampleRun<T>.Discarded { Choices = source.Recorded };
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            return new ExampleRun<T>.GenerationFailed { Choices = source.Recorded, Exception = exception };
+            try
+            {
+                value = source.Draw(generator);
+            }
+            catch (DiscardException discard)
+            {
+                diagnostics?.DiscardGeneration(discard.Reason);
+                return new ExampleRun<T>.Discarded { Choices = source.Recorded };
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                return new ExampleRun<T>.GenerationFailed { Choices = source.Recorded, Exception = exception };
+            }
         }
 
-        var outcome = await ExecuteAsync(value, body, cancellationToken).ConfigureAwait(false);
+        BodyOutcome outcome;
+        using (diagnostics?.BeginBody(value))
+        {
+            outcome = await ExecuteAsync(value, body, cancellationToken).ConfigureAwait(false);
+        }
+
+        diagnostics?.RecordBody(outcome);
 
         return outcome switch
         {
@@ -90,9 +101,9 @@ internal static class ExampleRun
                 ? new BodyOutcome.Passed { Statistics = statistics }
                 : BodyOutcome.Passed.Empty;
         }
-        catch (DiscardException)
+        catch (DiscardException discard)
         {
-            return new BodyOutcome.Discarded();
+            return new BodyOutcome.Discarded(discard.Reason);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

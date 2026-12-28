@@ -44,7 +44,7 @@ internal sealed class DictionaryGenerator<TKey, TValue> : Generator<Dictionary<T
                 return true;
             }
 
-            throw new DiscardException(
+            throw new DiscardException(DiscardReason.DistinctKey,
                 $"No distinct key was generated after {QuickCheck.Generate.MaxFilterAttempts} attempts.");
         });
 
